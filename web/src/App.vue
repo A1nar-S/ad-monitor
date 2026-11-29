@@ -10,11 +10,13 @@ import {
   LogOut,
   Radar,
   RefreshCw,
+  ScanSearch,
   SlidersHorizontal,
   TrendingDown,
 } from 'lucide-vue-next'
 import AdminOverview from './components/AdminOverview.vue'
 import AppFooter from './components/AppFooter.vue'
+import CheckView from './components/CheckView.vue'
 import GemsView from './components/GemsView.vue'
 import MatchesView from './components/MatchesView.vue'
 import SearchEditor from './components/SearchEditor.vue'
@@ -37,7 +39,9 @@ const guestGems = ref(false)
 const GUEST_KEY = 'guest'
 const admin = computed(() => me.value?.admin ?? false)
 const gems = computed(() => me.value?.gems ?? guestGems.value)
-const locked = (id: string) => state.value === 'guest' && id !== 'gems'
+// The pages a guest may open.
+const open = (id: string) => id === 'gems' || id === 'check'
+const locked = (id: string) => state.value === 'guest' && !open(id)
 // The sidebar entry for the current page; an editor belongs to its list.
 const tab = computed(() =>
   route.value.name === 'search'
@@ -76,6 +80,12 @@ const navigation = computed(() => [
           label: 'app.gems' as const,
           icon: Gem,
         },
+        {
+          id: 'check' as const,
+          href: '/check',
+          label: 'app.check' as const,
+          icon: ScanSearch,
+        },
       ]
     : []),
 ])
@@ -110,10 +120,10 @@ onMounted(async () => {
   if (expired) history.replaceState(null, '', '/')
   if (state.value !== 'out') return
   guestGems.value = (await api.guest().catch(() => ({ gems: false }))).gems
-  // A shared gem finder link opens for anyone.
+  // A shared gem finder or listing check link opens for anyone.
   if (
     guestGems.value &&
-    (route.value.name === 'gems' || localStorage.getItem(GUEST_KEY))
+    (open(route.value.name) || localStorage.getItem(GUEST_KEY))
   )
     continueAsGuest()
 })
@@ -121,7 +131,7 @@ onMounted(async () => {
 function continueAsGuest() {
   localStorage.setItem(GUEST_KEY, '1')
   state.value = 'guest'
-  if (route.value.name !== 'gems') navigate('/gems', { replace: true })
+  if (!open(route.value.name)) navigate('/gems', { replace: true })
 }
 
 function signIn() {
@@ -327,6 +337,7 @@ async function logout() {
         class="mx-auto flex w-full max-w-[1200px] flex-1 flex-col px-4 py-8 sm:px-8 lg:px-10 lg:py-10"
       >
         <GemsView v-if="route.name === 'gems' && gems" :admin="admin" />
+        <CheckView v-else-if="route.name === 'check' && gems" />
         <template v-else-if="me">
           <SearchEditor
             v-if="route.name === 'search'"
