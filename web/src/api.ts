@@ -87,7 +87,8 @@ export type GemComponent = {
 }
 
 // One verdict in parts, for the breakdown: a tone to colour it by, a short
-// label, what it judges, the rest, and the equipment it has and lacks.
+// label, what it judges, the rest, the equipment it has and lacks, and the
+// versions the engine or gearbox may be.
 export type GemTone =
   'great' | 'good' | 'neutral' | 'mixed' | 'bad' | 'awful' | 'warn'
 
@@ -100,6 +101,7 @@ export type GemLine = {
   has?: string[]
   lacks?: string[]
   unticked?: string[]
+  versions?: { tone: GemTone; label: string; name: string; text: string }[]
 }
 
 export type Gem = {

@@ -191,10 +191,14 @@ func (r *rater) Rate(i int) (gems.Rated, bool) {
 func linesOf(r deals.Ratings, l deals.Lang) []gems.Line {
 	var out []gems.Line
 	for _, ln := range deals.LinesIn(r, l) {
-		out = append(out, gems.Line{
+		g := gems.Line{
 			Key: ln.Key, Tone: string(ln.Tone), Label: ln.Label, Subject: ln.Subject, Text: ln.Text,
 			Has: ln.Has, Lacks: ln.Lacks, Unticked: ln.Unticked,
-		})
+		}
+		for _, v := range ln.Versions {
+			g.Versions = append(g.Versions, gems.VersionLine{Tone: string(v.Tone), Label: v.Label, Name: v.Name, Text: v.Text})
+		}
+		out = append(out, g)
 	}
 	return out
 }

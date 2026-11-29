@@ -356,6 +356,25 @@ const iconTone: Record<GemTone, string> = {
               <p v-else-if="p.why" class="mt-2 text-small text-gray-700">
                 {{ p.why }}
               </p>
+              <ul v-if="p.line?.versions?.length" class="mt-2 space-y-1.5">
+                <li
+                  v-for="v in p.line.versions"
+                  :key="v.name"
+                  class="flex items-start gap-2 text-small text-gray-700"
+                >
+                  <span
+                    class="badge shrink-0 ring-1 ring-inset"
+                    :class="toneClass[v.tone]"
+                    >{{ v.label }}</span
+                  >
+                  <span class="min-w-0"
+                    ><span class="font-medium text-gray-900"
+                      >{{ v.name }}.
+                    </span>
+                    {{ v.text }}</span
+                  >
+                </li>
+              </ul>
               <div
                 v-if="p.line?.has?.length || p.line?.lacks?.length"
                 class="mt-2 space-y-1.5"

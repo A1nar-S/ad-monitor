@@ -81,16 +81,26 @@ type Text struct {
 
 // Line is one verdict in parts: a tone to colour it by (great, good,
 // neutral, mixed, bad, awful, warn), a short label, what it judges, the
-// rest as sentences, and lists of what the item has and lacks.
+// rest as sentences, lists of what the item has and lacks, and the versions
+// the judged part may be.
 type Line struct {
-	Key      string   `json:"key"` // as the component it explains
-	Tone     string   `json:"tone"`
-	Label    string   `json:"label"`
-	Subject  string   `json:"subject,omitempty"`
-	Text     string   `json:"text,omitempty"`
-	Has      []string `json:"has,omitempty"`
-	Lacks    []string `json:"lacks,omitempty"`
-	Unticked []string `json:"unticked,omitempty"`
+	Key      string        `json:"key"` // as the component it explains
+	Tone     string        `json:"tone"`
+	Label    string        `json:"label"`
+	Subject  string        `json:"subject,omitempty"`
+	Text     string        `json:"text,omitempty"`
+	Has      []string      `json:"has,omitempty"`
+	Lacks    []string      `json:"lacks,omitempty"`
+	Unticked []string      `json:"unticked,omitempty"`
+	Versions []VersionLine `json:"versions,omitempty"`
+}
+
+// VersionLine is one version in parts, as Line.
+type VersionLine struct {
+	Tone  string `json:"tone"`
+	Label string `json:"label"`
+	Name  string `json:"name"`
+	Text  string `json:"text"`
 }
 
 // Component is one part of a score: x from -1 to +1, weighted.
