@@ -22,9 +22,18 @@ import { formatNumber, t, tKey } from '../i18n'
 
 // One rated listing: photo, price against the market, the verdict and its
 // score, the specs its category shows, and on demand how the score was made.
-const props = defineProps<{ gem: Gem; spec: GemSpec }>()
+// An unrated one (a checked listing too little is known of) shows no score.
+const props = withDefaults(
+  defineProps<{
+    gem: Gem
+    spec: GemSpec
+    rated?: boolean
+    expanded?: boolean
+  }>(),
+  { rated: true },
+)
 
-const open = ref(false)
+const open = ref(props.expanded)
 const broken = ref(false)
 
 const verdict: Record<GemBuy, string> = {
@@ -221,7 +230,7 @@ const iconTone: Record<GemTone, string> = {
         </li>
       </ul>
 
-      <div class="mt-3 flex items-center gap-3">
+      <div v-if="rated" class="mt-3 flex items-center gap-3">
         <span
           class="relative grid size-10 shrink-0 place-items-center"
           :title="t('gems.score', { score: gem.score })"
@@ -263,6 +272,7 @@ const iconTone: Record<GemTone, string> = {
       </div>
 
       <button
+        v-if="rated"
         class="mt-2 inline-flex items-center gap-1 self-start text-small font-medium text-brand-600 hover:underline"
         :aria-expanded="open"
         @click="open = !open"
@@ -275,7 +285,7 @@ const iconTone: Record<GemTone, string> = {
         />
       </button>
 
-      <div v-if="open" class="mt-3 border-t border-gray-150 pt-3">
+      <div v-if="rated && open" class="mt-3 border-t border-gray-150 pt-3">
         <div
           class="flex items-center justify-between pb-2 text-small text-gray-500"
         >

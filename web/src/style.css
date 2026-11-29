@@ -279,6 +279,9 @@ select.field {
 @utility message-bar-danger {
   @apply message-bar bg-danger-50 shadow-[inset_0_0_0_1px_var(--color-danger-100)];
 }
+@utility message-bar-info {
+  @apply message-bar bg-brand-50 shadow-[inset_0_0_0_1px_var(--color-brand-100)];
+}
 @utility message-bar-warning {
   @apply message-bar bg-warning-50 shadow-[inset_0_0_0_1px_var(--color-warning-100)];
 }

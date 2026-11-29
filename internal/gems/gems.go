@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io/fs"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -29,6 +30,7 @@ import (
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/gems/gemsdb"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/platform/db"
+	"github.com/A1nar-S/advertisiment-monitoring/internal/platform/textutil"
 )
 
 //go:embed migrations/*.sql
@@ -247,8 +249,11 @@ type Query struct {
 	Choices map[string][]string
 	// Ranges: a range field's key → from and to; 0 = open.
 	Ranges map[string][2]float64
-	Sort   string // one of commonSorts or the category's
-	Page   int    // from 1
+	// Text: words it must all have, anywhere in its text, whatever the case
+	// and accents.
+	Text string
+	Sort string // one of commonSorts or the category's
+	Page int    // from 1
 	// Lang is the reader's language: the gems' texts in it where they have
 	// them, else in English.
 	Lang string
@@ -320,13 +325,14 @@ func (s *Service) List(ctx context.Context, source, category string, q Query) (P
 	}
 	cj, _ := json.Marshal(choices)
 	rj, _ := json.Marshal(ranges)
+	words := patterns(q.Text)
 	if q.Page < 1 {
 		q.Page = 1
 	}
 
 	rows, err := s.q.ListGems(ctx, gemsdb.ListGemsParams{
 		Source: source, Category: category, Buy: q.Buy, MinPrice: q.MinPrice, MaxPrice: q.MaxPrice,
-		DetailedOnly: q.DetailedOnly, Choices: cj, Ranges: rj,
+		DetailedOnly: q.DetailedOnly, Choices: cj, Ranges: rj, Words: words,
 		Sort: q.Sort, SortKey: sortKey, SortDesc: sortDesc,
 		Off: int32((q.Page - 1) * PageSize), Lim: PageSize,
 	})
@@ -335,21 +341,21 @@ func (s *Service) List(ctx context.Context, source, category string, q Query) (P
 	}
 	total, err := s.q.CountGems(ctx, gemsdb.CountGemsParams{
 		Source: source, Category: category, Buy: q.Buy, MinPrice: q.MinPrice, MaxPrice: q.MaxPrice,
-		DetailedOnly: q.DetailedOnly, Choices: cj, Ranges: rj,
+		DetailedOnly: q.DetailedOnly, Choices: cj, Ranges: rj, Words: words,
 	})
 	if err != nil {
 		return Page{}, err
 	}
 	facets, err := s.facets(ctx, spec, gemsdb.GemFacetsParams{
 		Source: source, Category: category, Buy: q.Buy, MinPrice: q.MinPrice, MaxPrice: q.MaxPrice,
-		DetailedOnly: q.DetailedOnly, Choices: cj, Ranges: rj,
+		DetailedOnly: q.DetailedOnly, Choices: cj, Ranges: rj, Words: words,
 	})
 	if err != nil {
 		return Page{}, err
 	}
 	buyRows, err := s.q.GemBuyCounts(ctx, gemsdb.GemBuyCountsParams{
 		Source: source, Category: category, MinPrice: q.MinPrice, MaxPrice: q.MaxPrice,
-		DetailedOnly: q.DetailedOnly, Choices: cj, Ranges: rj,
+		DetailedOnly: q.DetailedOnly, Choices: cj, Ranges: rj, Words: words,
 	})
 	if err != nil {
 		return Page{}, err
@@ -375,11 +381,37 @@ func (s *Service) List(ctx context.Context, source, category string, q Query) (P
 		_ = json.Unmarshal(r.Components, &g.Components)
 		_ = json.Unmarshal(r.Attrs, &g.Attrs)
 		if q.Lang != "" {
-			g.translate(r.Translations, q.Lang)
+			var tr map[string]Text
+			if json.Unmarshal(r.Translations, &tr) == nil {
+				g.translate(tr, q.Lang)
+			}
 		}
 		p.Items = append(p.Items, g)
 	}
 	return p, nil
+}
+
+// maxWords is how many of a query's words are looked for.
+const maxWords = 5
+
+var likeEscape = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// patterns are the LIKE patterns of text's words; never nil, which would be
+// NULL and match nothing.
+func patterns(text string) []string {
+	out := []string{}
+	for _, w := range strings.Fields(textutil.Normalize(clean(text))) {
+		if len(out) == maxWords {
+			break
+		}
+		out = append(out, "%"+likeEscape.Replace(w)+"%")
+	}
+	return out
+}
+
+// clean drops what Postgres does not take as text.
+func clean(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, ""), "\x00", "")
 }
 
 // facetKey is how GemFacets counts one choice: Parent is the choice it
@@ -389,13 +421,8 @@ type facetKey struct {
 	Skip   []string `json:"skip"`
 }
 
-// translate puts g's texts in lang, from the stored translations, where
-// they have it.
-func (g *Gem) translate(stored []byte, lang string) {
-	var tr map[string]Text
-	if json.Unmarshal(stored, &tr) != nil {
-		return
-	}
+// translate puts g's texts in lang, where they have it.
+func (g *Gem) translate(tr map[string]Text, lang string) {
 	t, ok := tr[lang]
 	if !ok {
 		return

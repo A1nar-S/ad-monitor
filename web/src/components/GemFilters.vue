@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Info } from 'lucide-vue-next'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { Info, Search } from 'lucide-vue-next'
 import MultiSelect from './MultiSelect.vue'
 import ToggleSwitch from './ToggleSwitch.vue'
 import type { GemBuy, GemField, GemPage, GemQuery, GemSpec } from '../api'
@@ -20,6 +20,26 @@ const props = defineProps<{
 const query = defineModel<GemQuery>({ required: true })
 
 const buys: GemBuy[] = ['good', 'average', 'bad', 'check']
+
+// The words searched for, taken up once typing pauses.
+const words = ref(query.value.q ?? '')
+let typing: ReturnType<typeof setTimeout> | undefined
+watch(
+  () => query.value.q ?? '',
+  (q) => {
+    if (q !== words.value.trim()) words.value = q
+  },
+)
+function applyWords() {
+  clearTimeout(typing)
+  const q = words.value.trim()
+  if (q !== (query.value.q ?? '')) query.value = { ...query.value, q }
+}
+function typed() {
+  clearTimeout(typing)
+  typing = setTimeout(applyWords, 400)
+}
+onUnmounted(() => clearTimeout(typing))
 
 const label = (key: string) => tKey(`gems.fields.${key}`, key)
 const valueLabel = (key: string, v: string) =>
@@ -106,6 +126,29 @@ const ends = [
 
 <template>
   <div class="space-y-5">
+    <label class="block">
+      <span class="field-label">{{ t('gems.words') }}</span>
+      <span class="relative block">
+        <Search
+          :size="14"
+          class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-gray-500"
+        />
+        <input
+          v-model="words"
+          type="search"
+          maxlength="100"
+          class="field pl-8"
+          :placeholder="t('gems.wordsPlaceholder')"
+          @input="typed"
+          @change="applyWords"
+          @keydown.enter.prevent="applyWords"
+        />
+      </span>
+      <span class="mt-1 block text-xs text-gray-500">{{
+        t('gems.wordsHint')
+      }}</span>
+    </label>
+
     <fieldset>
       <legend class="field-label">{{ t('gems.verdict') }}</legend>
       <div class="flex flex-wrap gap-1.5">

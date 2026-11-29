@@ -101,7 +101,16 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   Ad-page-only fields (gearbox, body, color, inspection, equipment; flats: house type) are read **lazily by the matcher**
   (`sources.Enricher`): only for a new ad that passes every cheap filter of some search (or is an alerted car), at most
   once per ad, shared by all searches. If the ad page fails, candidates get the alert flagged "⚠️ Unconfirmed" rather than nothing; a removed ad
-  is announced to no one. ss.com's own server search was rejected: it is POST + session, 2 requests per search per cycle.
+  is announced to no one (see "Failing requests" for the tries before that). ss.com's own server search was rejected: it is POST + session, 2 requests per search per cycle.
+- **Which ad is it?** An ad's number (list row `tr_<n>`, the ad page's compare link) is its ID; its address is not.
+  ss.com reuses the short slugs, shows ended ads from an archive (a picture, `img/a_lv.gif`, by the contacts) and, where a
+  newer ad was removed, an older archived one that had the slug, all with a 200. `ss/adpage.go` checks both, so `Enrich`
+  answers `ErrGone` rather than another ad's facts. A *new* ad at an address another active one has retires that one; a
+  changed title (an edit) clears `detailed_at`, so the page is read again.
+- **Failing requests:** `ss.Client` tries a timeout, a broken connection or a 500/502/504 three times; refusals
+  (403, 429, 503) go to the caller's backoff. A new ad whose page still cannot be read is told at once to the searches
+  that do not need it; for the others it waits in `ad_retries` (`matching/retries.go`: after 1, 2, 5, 10, 20, 30 min, the
+  matcher's loop). Only past the last try are they told, "Unconfirmed".
 - **Reposts:** sources set `Fingerprint` (the item, not the ad; ss.com: `scraping/ss/reposts.go`). A new ad with a known
   fingerprint is still announced, as an orange "♻️ Reposted listing" with its price history.
 - **Gem finder** (`internal/gems`, a tab for everyone, guests too; only admins start a fetch) is category-generic: a
@@ -123,10 +132,20 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   shows no progress (`progress_at`) for 30 minutes. A scan's `mode` is `full` (the above) or `rate` ("Recalculate":
   pass 1 skipped, the stored listings rated again, then pass 2 for candidates not read yet; for a rating change or to
   finish a scan cut short). The scraper queues a `rate` scan itself `GEM_RERATE_MINUTES` (default 60, 0 = off)
-  after a category's last scan finished, once an admin has scanned it; only a full scan finds every sold ad. Filter counts are faceted: each choice counts the gems every other filter lets through
+  after a category's last scan finished, once an admin has scanned it; only a full scan finds every sold ad. A category an admin scanned is also
+  scanned in full `GEM_FULL_HOURS` (default 24, 0 = off) after its last full scan began (a failed one: 3 h later), which
+  is what drops ended, replaced and sold ads; the "Rescan" button is the same by hand. List pages are tried 3 times;
+  the end of the feed is two pages in a row with nothing new, and a crawl that saw under 80% of the last complete one
+  (of the past two weeks) marks nothing sold. `q` searches words (all of them) in `gems.search_text` (heading, title, the read text;
+  `textutil.Normalize`d). Filter counts are faceted: each choice counts the gems every other filter lets through
   (`GemFacets`; a choice also ignores the ones it narrows, a make the model). `db.Open` turns Postgres JIT off: it
   spent ~0.5 s compiling the facet query that runs in ~40 ms.
   Scanned-only rows have `seen_by_feed = false`, so alerts behave as if no scan ran.
+- **Check a listing** (`gems.Checker`, `GET /api/gems/check?url=`, the dashboard's page `/check`, also `/msg/…`: swap the
+  domain in an ss.com link; guests too): reads the ad's page now (`sources.AdReader`) and rates it as the finder would,
+  against the stored ads of its make and model. It says when the ad ended or its link was another ad, and reports those
+  gone to ingest; if the site does not answer it shows the stored ad. Links are rebuilt on ss.com's own base. Kept
+  5 minutes; limited per user, per site, and for all guests together.
 - **Car verdicts** (`internal/deals`): overall, price vs similar stored ads, mileage for its age, engine/gearbox
   reputation and trim level (`deals/codebook/*.json`). The score is a weighted sum of parts x ∈ [−1, 1] (`score.go`):
   price 3 (z = gap in euros / `max(0.12·m, 0.2·√(15000·m))`, m the peers' median: 20% at 15 000 €,
@@ -188,7 +207,7 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
     run (consumers are idempotent); run only one replay per topic at a time. Fix the cause first: a still-failing record is dead-lettered again. The admin container needs Kafka up.
   - Tests: unit tests in `internal/platform/kafka/dlq_test.go`; `TestDeadLetters` (integration) covers a poison and an
     undecodable record, no redelivery after restart, list, and a single replay.
-- **Lifecycle:** `make purge` / `go run ./cmd/admin purge` deletes listings not *seen* for `RETENTION_HOURS` (default 60
+- **Lifecycle:** `make purge` / `go run ./cmd/admin purge` deletes listings not *seen* for `RETENTION_HOURS` (default 30
   days). The listings table doubles as the "already announced" memory: a shorter retention re-announces old ads when they
   are bumped. Matches/deliveries are kept 2x longer. Cron it weekly.
 - **Services:** `cmd/{scraper,ingest,matcher,notifier,api,admin}` are thin; wiring lives in `internal/app` so tests

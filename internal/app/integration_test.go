@@ -137,7 +137,9 @@ func newFakeSS(t *testing.T) *fakeSS {
 		defer f.mu.Unlock()
 		if strings.HasPrefix(r.URL.Path, "/msg/") {
 			f.hits["ad pages"]++
-			_, _ = fmt.Fprint(w, f.adPage)
+			// The saved page's own number would say it shows another ad than
+			// the ones the test posts under its address.
+			_, _ = fmt.Fprint(w, strings.ReplaceAll(f.adPage, "ob.value='58220110_", "ob.value='"))
 			return
 		}
 		f.hits[path]++

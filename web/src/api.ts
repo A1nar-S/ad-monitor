@@ -124,7 +124,25 @@ export type Gem = {
   attrs: Record<string, string | number>
 }
 
+// One listing checked given its link: what its page says right now.
+export type GemCheck = {
+  source: string
+  category: string
+  url: string
+  // archived: ended, but still shown; gone: removed.
+  status: 'active' | 'archived' | 'gone'
+  // Read from the site just now; else the ad as stored.
+  live: boolean
+  gem: Gem | null
+  rated: boolean
+  forSale: boolean
+  // The stored ad that had this link before.
+  replaced?: { title: string; price: string }
+}
+
 export type GemQuery = {
+  // Words the ad's text must have.
+  q?: string
   buy?: GemBuy | ''
   sort?: string
   page?: number
@@ -158,6 +176,7 @@ export type GemPage = {
 // values are left out.
 export function gemParams(q: GemQuery): URLSearchParams {
   const p = new URLSearchParams()
+  if (q.q) p.set('q', q.q)
   if (q.buy) p.set('buy', q.buy)
   if (q.sort) p.set('sort', q.sort)
   if (q.minPrice) p.set('minPrice', String(q.minPrice))
@@ -184,6 +203,7 @@ export function parseGemParams(p: URLSearchParams, spec: GemSpec): GemQuery {
     return n > 0 ? n : undefined
   }
   const q: GemQuery = {
+    q: p.get('q') ?? '',
     buy: (p.get('buy') ?? '') as GemQuery['buy'],
     sort: p.get('sort') ?? '',
     page: num('page'),
@@ -339,6 +359,11 @@ export const api = {
       'GET',
       // lang: the verdicts in the reader's language.
       `/api/gems?${target(source, category)}&${gemParams(q)}&lang=${locale.value}`,
+    ),
+  checkGem: (url: string) =>
+    call<GemCheck>(
+      'GET',
+      `/api/gems/check?${new URLSearchParams({ url, lang: locale.value })}`,
     ),
 
   watches: (all = false) =>

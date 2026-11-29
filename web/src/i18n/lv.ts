@@ -38,6 +38,7 @@ const lv: Messages = {
     alerts: 'Paziņojumi',
     overview: 'Pārskats',
     gems: 'Pērļu meklētājs',
+    check: 'Pārbaudīt sludinājumu',
     administration: 'Administrēšana',
     administrator: 'Administrators',
     member: 'Dalībnieks',
@@ -46,6 +47,33 @@ const lv: Messages = {
     guest: 'Viesis',
     license: 'MIT licence',
     source: 'Pirmkods',
+  },
+
+  check: {
+    title: 'Pārbaudīt sludinājumu',
+    lead: 'Ielīmējiet ss.com automašīnas sludinājuma saiti, lai redzētu, kas tas ir un cik labs pirkums.',
+    placeholder: 'https://www.ss.com/msg/lv/transport/cars/…',
+    check: 'Pārbaudīt',
+    checking: 'Pārbauda…',
+    hint: 'Padoms: sludinājuma saitē aizstājiet ss.com ar šīs vietnes adresi, un pārbaude atvērsies uzreiz.',
+    source:
+      'Nolasīts no {site} un salīdzināts ar saglabātajiem līdzīgajiem sludinājumiem.',
+    stored:
+      '{site} neatbildēja. Šis ir sludinājums, kāds tas bija pēdējoreiz redzēts; tas var būt mainījies.',
+    archived: 'Sludinājums ir beidzies: vietne to rāda no arhīva.',
+    gone: 'Sludinājums ir izņemts.',
+    goneStored:
+      'Sludinājums ir izņemts. Tāds tas bija, kad pēdējoreiz redzēts.',
+    replaced:
+      'Šī saite agrāk bija cits sludinājums: “{title}”, {price}. Vietne saiti ir piešķīrusi šim.',
+    unrated: 'Par līdzīgām automašīnām zināms pārāk maz, lai šo novērtētu.',
+    notForSale:
+      'Nav novērtēts: tā nav pārdodama automašīna, vai nav norādīts modelis.',
+    notAd:
+      'Tā nav ss.com automašīnas sludinājuma saite. Tai jāizskatās šādi: https://www.ss.com/msg/lv/transport/cars/….',
+    wait: 'Pirms nākamās pārbaudes uzgaidiet dažas sekundes.',
+    unreachable: 'Vietne neatbildēja. Pēc brīža mēģiniet vēlreiz.',
+    failed: 'Neizdevās pārbaudīt sludinājumu. Mēģiniet vēlreiz.',
   },
 
   prefs: {
@@ -263,7 +291,7 @@ const lv: Messages = {
     },
     scan: 'Pārskenēt {site}',
     scanHint:
-      'Vēlreiz nolasīt visus sludinājumus (ap pusstundu), atzīmēt pārdotos, tad nolasīt jauno potenciālo pirkumu sludinājumu lapas',
+      'Sakārtot sludinājumus: vēlreiz nolasīt visus (ap 40 minūtēm), izņemt beigušos un aizstātos, tad nolasīt jauno un mainīto potenciālo pirkumu lapas. Reizi dienā notiek automātiski.',
     scanning: 'Notiek…',
     recalculate: 'Pārrēķināt',
     recalculateHint:
@@ -272,7 +300,7 @@ const lv: Messages = {
     neverScanned:
       'Vēl nekā nav: administrators to vēl nav ielādējis no {site}.',
     neverScannedAdmin:
-      'Vēl nav ielādēts. Ielāde izlasa visus sludinājumus (ap pusstundu), tad katra potenciālā pirkuma sludinājuma lapu: pirmo reizi vairākas stundas, vēlāk tikai jaunos.',
+      'Vēl nav ielādēts. Ielāde izlasa visus sludinājumus (ap 40 minūtēm), tad katra potenciālā pirkuma sludinājuma lapu: pirmo reizi vairākas stundas, vēlāk tikai jaunos.',
     requested: 'Ielāde pieprasīta; to drīz sāks.',
     listing: 'Lasa sludinājumus: lapa {pages}, līdz šim {ads}',
     detailing: 'Lasa potenciālo pirkumu lapas: {done} no {total}',
@@ -291,6 +319,10 @@ const lv: Messages = {
       'Rādīt {n} rezultātus',
       'Rādīt {n} rezultātu',
     ),
+    words: 'Vārdi sludinājumā',
+    wordsPlaceholder: 'quattro, webasto…',
+    wordsHint:
+      'Jābūt visiem vārdiem. Sludinājumā, kura lapa nav nolasīta, meklē tikai pirmajā rindā.',
     verdict: 'Vērtējums',
     price: 'Cena, €',
     any: 'Jebkurš',

@@ -30,6 +30,7 @@ type Gem struct {
 	Attrs        []byte
 	Lines        []byte
 	Translations []byte
+	SearchText   string
 }
 
 type GemScan struct {

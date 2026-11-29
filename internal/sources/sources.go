@@ -104,6 +104,26 @@ type Enricher interface {
 	Enrich(ctx context.Context, l events.ListingDiscovered) (events.ListingDiscovered, error)
 }
 
+// AdReader is optionally implemented by a source that can read one ad from
+// its address alone (the gem finder's "check a listing").
+type AdReader interface {
+	// AdURL returns the address of one of the source's ads as its stored
+	// listings have it, and the ad's category; ok is false when raw is not
+	// one the source can read.
+	AdURL(raw string) (canonical, category string, ok bool)
+	// ReadAd reads the ad at a canonical address, as the feed and Enrich
+	// together would. ErrGone means there is none.
+	ReadAd(ctx context.Context, canonical string) (AdPage, error)
+}
+
+// AdPage is an ad as its own page shows it. Its ExternalID says which ad
+// that is: an address can come to show another one.
+type AdPage struct {
+	Listing events.ListingDiscovered
+	// Archived: it has ended; the site still shows it.
+	Archived bool
+}
+
 // CarAds is optionally implemented by a source that lists whole cars (ss.com).
 // The matcher rates such ads for the alert: overall, price and equipment
 // against similar stored ones, engine and gearbox reputation (see

@@ -101,42 +101,62 @@ type Notification struct {
 
 // Handle matches one new listing: it hands every notification to publish,
 // then records them. A crash in between re-publishes (the notifier dedups by
-// Key) instead of silently losing the match.
+// Key) instead of silently losing the match. If its page was needed and
+// could not be read, the searches needing it wait (see RetryAdPages).
 func (s *Service) Handle(ctx context.Context, l events.ListingDiscovered, publish func(context.Context, events.NotificationRequested) error) error {
-	ns, err := s.Notifications(ctx, l)
+	ns, waiting, err := s.match(ctx, l, false)
 	if err != nil {
 		return err
 	}
+	if waiting {
+		if err := s.planRetry(ctx, l); err != nil {
+			return err
+		}
+	}
+	if err := s.send(ctx, ns, publish); err != nil {
+		return err
+	}
+	slog.Info("matched", "listing", l.ExternalID, "notifications", len(ns), "waiting", waiting)
+	observeMatch(s.sources, l.Source, len(ns)) // once per listing, not per retry
+	return nil
+}
+
+// send publishes the notifications and records them.
+func (s *Service) send(ctx context.Context, ns []Notification, publish func(context.Context, events.NotificationRequested) error) error {
 	for _, n := range ns {
 		if err := publish(ctx, n.NotificationRequested); err != nil {
 			return err
 		}
 	}
-	slog.Info("matched", "listing", l.ExternalID, "notifications", len(ns))
-	if err := s.Record(ctx, ns); err != nil {
-		return err
-	}
-	observeMatch(s.sources, l.Source, len(ns)) // once per listing, not per retry
-	return nil
+	return s.Record(ctx, ns)
 }
 
 // Notifications returns a request for every search that matches l and was not
-// told about it yet; car alerts carry their deal verdicts. It records
-// nothing: see Handle.
+// told about it yet; car alerts carry their deal verdicts. A search whose
+// filters need l's page, when it cannot be read, is told with a warning. It
+// records nothing. Handle, what the matcher runs, lets such a search wait
+// first.
 func (s *Service) Notifications(ctx context.Context, l events.ListingDiscovered) ([]Notification, error) {
+	ns, _, err := s.match(ctx, l, true)
+	return ns, err
+}
+
+// match is Notifications, but unless last, the searches that need l's page
+// when it cannot be read are left out, and waiting is true.
+func (s *Service) match(ctx context.Context, l events.ListingDiscovered, last bool) (ns []Notification, waiting bool, err error) {
 	src, err := s.sources.Get(l.Source)
 	if err != nil {
 		// Retrying cannot fix an unregistered source; drop it loudly.
 		slog.Error("listing from unknown source", "source", l.Source, "id", l.ExternalID)
-		return nil, nil
+		return nil, false, nil
 	}
 	searches, err := s.searches.EnabledSearches(ctx, l.Source)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	done, err := s.q.ListMatchedSearchIDs(ctx, matchingdb.ListMatchedSearchIDsParams{Source: l.Source, ExternalID: l.ExternalID})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	var enricher sources.Enricher
@@ -171,6 +191,8 @@ func (s *Service) Notifications(ctx context.Context, l events.ListingDiscovered)
 		switch enriched, err := s.readAdPage(ctx, enricher, l); {
 		case errors.Is(err, sources.ErrGone):
 			matched = nil // removed: announced to no one
+		case err != nil && !last:
+			waiting = true // whoever matched without it hears now
 		case err != nil:
 			// Better an unconfirmed alert than a missed deal: tell the
 			// candidates, flagged, rather than failing (and so dropping) the
@@ -197,7 +219,7 @@ func (s *Service) Notifications(ctx context.Context, l events.ListingDiscovered)
 		}
 	}
 	if len(matched) == 0 {
-		return nil, nil
+		return nil, waiting, nil
 	}
 
 	// What the matcher adds, written once per language of those told.
@@ -231,7 +253,7 @@ func (s *Service) Notifications(ctx context.Context, l events.ListingDiscovered)
 			Lang:       search.Lang,
 		}})
 	}
-	return out, nil
+	return out, waiting, nil
 }
 
 // uncheckedField flags an alert whose ad page could not be read to check

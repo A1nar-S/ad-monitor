@@ -56,27 +56,41 @@ WHERE id = @id;
 -- name: LatestScan :one
 SELECT * FROM gem_scans WHERE source = @source AND category = @category ORDER BY id DESC LIMIT 1;
 
+-- name: LastFull :one
+-- The full scans of a category: when the last one that got through began and
+-- when the last one that ended did (the epoch when there was none), and how
+-- many listings the last complete one of the past two weeks saw (0 = none):
+-- an incomplete one is nothing to measure by, an old one no longer.
+SELECT COALESCE(max(started_at) FILTER (WHERE status = 'done'), 'epoch')::timestamptz AS done_started,
+       COALESCE(max(finished_at), 'epoch')::timestamptz AS last_finished,
+       COALESCE((array_agg(ads ORDER BY id DESC)
+           FILTER (WHERE status = 'done' AND complete AND started_at > now() - interval '14 days'))[1], 0)::int AS complete_ads
+FROM gem_scans WHERE source = @source AND category = @category AND mode = 'full';
+
 -- name: ClearGems :exec
 DELETE FROM gems WHERE source = @source AND category = @category;
 
 -- name: InsertGem :exec
 INSERT INTO gems (source, category, external_id, scan_id, title, url, image_url, price, price_value, buy, score,
-                  display_score, price_diff, heading, overall, fields, components, detailed, attrs, lines, translations)
+                  display_score, price_diff, heading, overall, fields, components, detailed, attrs, lines, translations,
+                  search_text)
 VALUES (@source, @category, @external_id, @scan_id, @title, @url, @image_url, @price, @price_value, @buy, @score,
-        @display_score, sqlc.narg(price_diff), @heading, @overall, @fields, @components, @detailed, @attrs, @lines, @translations);
+        @display_score, sqlc.narg(price_diff), @heading, @overall, @fields, @components, @detailed, @attrs, @lines, @translations,
+        @search_text);
 
 -- name: ListGems :many
 -- One page of rated listings, best first unless asked otherwise. Empty
 -- filters match everything; keep the WHERE in step with CountGems.
 -- choices: {"body": ["wagon", "sedan"]}, the attr must be one of them.
 -- ranges: {"year": [2015, 0]}, from and to with 0 = open; a "to" also needs
--- the attr known.
+-- the attr known. words: LIKE patterns, all of which search_text must match.
 SELECT * FROM gems
 WHERE source = @source AND category = @category
   AND (@buy::text = '' OR buy = @buy::text)
   AND (@min_price::float8 = 0 OR price_value >= @min_price::float8)
   AND (@max_price::float8 = 0 OR price_value <= @max_price::float8)
   AND (NOT @detailed_only::boolean OR detailed)
+  AND search_text LIKE ALL(@words::text[])
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each(@choices::jsonb) c
       WHERE NOT COALESCE(c.value ? (attrs->>c.key), FALSE))
@@ -99,6 +113,7 @@ WHERE source = @source AND category = @category
   AND (@min_price::float8 = 0 OR price_value >= @min_price::float8)
   AND (@max_price::float8 = 0 OR price_value <= @max_price::float8)
   AND (NOT @detailed_only::boolean OR detailed)
+  AND search_text LIKE ALL(@words::text[])
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each(@choices::jsonb) c
       WHERE NOT COALESCE(c.value ? (attrs->>c.key), FALSE))
@@ -123,6 +138,7 @@ WHERE g.source = @source AND g.category = @category AND g.attrs->>f.key <> ''
   AND (@min_price::float8 = 0 OR g.price_value >= @min_price::float8)
   AND (@max_price::float8 = 0 OR g.price_value <= @max_price::float8)
   AND (NOT @detailed_only::boolean OR g.detailed)
+  AND g.search_text LIKE ALL(@words::text[])
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each(@choices::jsonb) c
       WHERE NOT (f.value->'skip') ? c.key AND NOT COALESCE(c.value ? (g.attrs->>c.key), FALSE))
@@ -141,6 +157,7 @@ WHERE source = @source AND category = @category
   AND (@min_price::float8 = 0 OR price_value >= @min_price::float8)
   AND (@max_price::float8 = 0 OR price_value <= @max_price::float8)
   AND (NOT @detailed_only::boolean OR detailed)
+  AND search_text LIKE ALL(@words::text[])
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each(@choices::jsonb) c
       WHERE NOT COALESCE(c.value ? (attrs->>c.key), FALSE))

@@ -39,6 +39,7 @@ const en = {
     alerts: 'Alerts',
     overview: 'Overview',
     gems: 'Gem finder',
+    check: 'Check a listing',
     administration: 'Administration',
     administrator: 'Administrator',
     member: 'Member',
@@ -47,6 +48,32 @@ const en = {
     guest: 'Guest',
     license: 'MIT License',
     source: 'Source code',
+  },
+
+  check: {
+    title: 'Check a listing',
+    lead: 'Paste the link of a car on ss.com to see what it is and how good a buy.',
+    placeholder: 'https://www.ss.com/msg/lv/transport/cars/…',
+    check: 'Check',
+    checking: 'Checking…',
+    hint: 'Tip: in a listing’s link, replace ss.com with this site’s address to open its check straight away.',
+    source: 'Read from {site} and compared with the stored listings like it.',
+    stored:
+      '{site} did not answer. This is the listing as it was last seen; it may have changed.',
+    archived: 'This listing has ended: the site shows it from its archive.',
+    gone: 'This listing has been removed.',
+    goneStored:
+      'This listing has been removed. This is how it was when last seen.',
+    replaced:
+      'This link used to be another listing: “{title}”, {price}. The site has given the link to this one.',
+    unrated: 'Too little is known of cars like this one to rate it.',
+    notForSale:
+      'Not rated: this is not a car for sale, or its model is not given.',
+    notAd:
+      'That is not the link of a car listing on ss.com. It should look like https://www.ss.com/msg/lv/transport/cars/….',
+    wait: 'Wait a few seconds before checking another listing.',
+    unreachable: 'The site did not answer. Try again in a moment.',
+    failed: "Couldn't check the listing. Try again.",
   },
 
   prefs: {
@@ -251,7 +278,7 @@ const en = {
     },
     scan: 'Rescan {site}',
     scanHint:
-      'Read every listing again (about half an hour), mark sold ones, then read the ad pages of new potential buys',
+      'Fix the listings: read every one again (about 40 minutes), drop those that ended or were replaced, then read the ad pages of new and changed potential buys. Runs by itself once a day.',
     scanning: 'Working…',
     recalculate: 'Recalculate',
     recalculateHint:
@@ -260,7 +287,7 @@ const en = {
     neverScanned:
       'Nothing yet: an administrator has not fetched it from {site}.',
     neverScannedAdmin:
-      'Not fetched yet. A fetch reads every listing (about half an hour), then the ad page of each potential buy: hours the first time, only the new ones after that.',
+      'Not fetched yet. A fetch reads every listing (about 40 minutes), then the ad page of each potential buy: hours the first time, only the new ones after that.',
     requested: 'Fetch requested; the scraper starts it shortly.',
     listing: 'Reading listings: page {pages}, {ads} so far',
     detailing: 'Reading ad pages of potential buys: {done} of {total}',
@@ -274,6 +301,10 @@ const en = {
     filters: 'Filters',
     clearAll: 'Clear all',
     showResults: plural('Show {n} result', 'Show {n} results'),
+    words: 'Words in the ad',
+    wordsPlaceholder: 'quattro, webasto…',
+    wordsHint:
+      'All the words must be there. An ad whose page was not read is searched by its first line only.',
     verdict: 'Verdict',
     price: 'Price, €',
     any: 'Any',

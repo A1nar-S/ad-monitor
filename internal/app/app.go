@@ -165,7 +165,7 @@ func Scraper(ctx context.Context, cfg config.Scraper, reg sources.Registry) erro
 			runner.Run(ctx)
 		}()
 	}
-	runGemScans(ctx, gemScans, history, pub, reg, throttles, cfg.GemDetailGap, cfg.GemRerateEvery, &wg)
+	runGemScans(ctx, gemScans, history, pub, reg, throttles, cfg, &wg)
 	// Scan requests from the api: recorded here, where the scans run.
 	wg.Add(1)
 	go func() {
@@ -370,8 +370,36 @@ func Matcher(ctx context.Context, cfg config.Matcher, reg sources.Registry) erro
 	}).WithCarRating(carPeers{store})
 
 	slog.Info("starting matcher")
-	return kafka.Consume(ctx, subscription(cfg.Common, "matcher", events.TopicListingsNew),
-		func(ctx context.Context, l events.ListingDiscovered) error { return match.Handle(ctx, l, pub.notify) })
+	return runAll(ctx, []func(context.Context) error{
+		func(ctx context.Context) error {
+			return kafka.Consume(ctx, subscription(cfg.Common, "matcher", events.TopicListingsNew),
+				func(ctx context.Context, l events.ListingDiscovered) error { return match.Handle(ctx, l, pub.notify) })
+		},
+		func(ctx context.Context) error {
+			retryAdPages(ctx, match, pub)
+			return nil
+		},
+	})
+}
+
+// adRetryEvery is how often the matcher looks for ads whose page is due to
+// be read again.
+const adRetryEvery = 15 * time.Second
+
+// retryAdPages tries the ads waiting for their page until ctx is done.
+func retryAdPages(ctx context.Context, match *matching.Service, pub publisher) {
+	t := time.NewTicker(adRetryEvery)
+	defer t.Stop()
+	for {
+		if _, err := match.RetryAdPages(ctx, pub.notify); err != nil && ctx.Err() == nil {
+			slog.Error("retry ad pages", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // carPeers lets the matching slice price cars against the stored ads
@@ -550,6 +578,7 @@ func API(ctx context.Context, cfg config.API, reg sources.Registry) error {
 			// timeout fits the server's write timeout.
 			Watches: subs, Pages: pages.New(10*time.Second, cfg.RequestGap), MaxWatches: cfg.MaxWatches,
 			Gems: gemList, GemSources: gemSources(reg, gemList),
+			GemCheck: &gems.Checker{Service: gemList, Store: gemStore{store}, Sources: reg, KeepAdPage: pub.adPage},
 			RequestGemScan: func(ctx context.Context, r events.GemScanRequested) error {
 				return producer.Publish(ctx, cfg.Topic(events.TopicGemScansRequested), r.Source+"/"+r.Category, r)
 			},

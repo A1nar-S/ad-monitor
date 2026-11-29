@@ -346,6 +346,72 @@ func (q *Queries) KnownIDs(ctx context.Context, arg KnownIDsParams) ([]string, e
 	return items, nil
 }
 
+const listingsByURL = `-- name: ListingsByURL :many
+SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
+       (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
+       (detailed_at IS NOT NULL)::boolean AS detailed
+FROM listings WHERE source = $1 AND url = $2
+ORDER BY last_seen_at DESC, id DESC
+`
+
+type ListingsByURLParams struct {
+	Source string
+	Url    string
+}
+
+type ListingsByURLRow struct {
+	ID          int64
+	ExternalID  string
+	Feed        string
+	Location    string
+	Title       string
+	Url         string
+	Price       string
+	PriceValue  *float64
+	ImageUrl    string
+	Attrs       []byte
+	PostedAt    pgtype.Timestamptz
+	Fingerprint string
+	IsActive    bool
+	Detailed    bool
+}
+
+// The ads stored at an address, the one seen last first.
+func (q *Queries) ListingsByURL(ctx context.Context, arg ListingsByURLParams) ([]ListingsByURLRow, error) {
+	rows, err := q.db.Query(ctx, listingsByURL, arg.Source, arg.Url)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListingsByURLRow
+	for rows.Next() {
+		var i ListingsByURLRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ExternalID,
+			&i.Feed,
+			&i.Location,
+			&i.Title,
+			&i.Url,
+			&i.Price,
+			&i.PriceValue,
+			&i.ImageUrl,
+			&i.Attrs,
+			&i.PostedAt,
+			&i.Fingerprint,
+			&i.IsActive,
+			&i.Detailed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockFingerprint = `-- name: LockFingerprint :exec
 SELECT pg_advisory_xact_lock(hashtext($1::text || '|' || $2::text))
 `
@@ -478,20 +544,54 @@ func (q *Queries) RecentListings(ctx context.Context, arg RecentListingsParams) 
 	return items, nil
 }
 
+const retireReplaced = `-- name: RetireReplaced :execrows
+UPDATE listings SET is_active = FALSE
+WHERE source = $1 AND url = $2 AND url <> '' AND external_id <> $3 AND is_active
+`
+
+type RetireReplacedParams struct {
+	Source     string
+	Url        string
+	ExternalID string
+}
+
+// The other ads stored at an address a new one now has are off the site.
+func (q *Queries) RetireReplaced(ctx context.Context, arg RetireReplacedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, retireReplaced, arg.Source, arg.Url, arg.ExternalID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const saveListingDetails = `-- name: SaveListingDetails :exec
-UPDATE listings SET details = $1, detailed_at = now()
-WHERE source = $2 AND external_id = $3
+UPDATE listings l SET detailed_at = now(), details = (
+    SELECT COALESCE(jsonb_object_agg(e.key, e.value), '{}'::jsonb) FROM jsonb_each($1::jsonb) e
+    WHERE l.attrs->e.key IS DISTINCT FROM e.value
+      AND ($2::jsonb->e.key IS DISTINCT FROM e.value OR COALESCE(l.details ? e.key, FALSE)))
+WHERE l.source = $3 AND l.external_id = $4
 `
 
 type SaveListingDetailsParams struct {
-	Details    []byte
+	Read       []byte
+	Before     []byte
 	Source     string
 	ExternalID string
 }
 
-// details replaces the previous read: the ad page is the whole truth.
+// Keeps what the ad page adds to the list page's attrs. read is all that was
+// known once it was read, before what was known until then (both with the
+// list's attrs, and an earlier read's). A key is the page's if the page
+// changed it or an earlier read did: one it only passed on is the list's,
+// which may have changed since. It replaces the previous read: the ad page
+// is the whole truth.
 func (q *Queries) SaveListingDetails(ctx context.Context, arg SaveListingDetailsParams) error {
-	_, err := q.db.Exec(ctx, saveListingDetails, arg.Details, arg.Source, arg.ExternalID)
+	_, err := q.db.Exec(ctx, saveListingDetails,
+		arg.Read,
+		arg.Before,
+		arg.Source,
+		arg.ExternalID,
+	)
 	return err
 }
 
@@ -513,7 +613,7 @@ func (q *Queries) ScannedOnly(ctx context.Context, arg ScannedOnlyParams) (*bool
 	return column_1, err
 }
 
-const storeScanned = `-- name: StoreScanned :exec
+const storeScanned = `-- name: StoreScanned :one
 INSERT INTO listings (
     source, external_id, feed, title, url, location, attrs, price, price_value, image_url, posted_at, fingerprint, seen_by_feed
 ) VALUES (
@@ -524,6 +624,8 @@ ON CONFLICT (source, external_id) DO UPDATE SET
                         THEN EXCLUDED.feed ELSE listings.feed END,
     title        = EXCLUDED.title,
     url          = EXCLUDED.url,
+    -- Another title: the ad was edited, so its page is to be read again.
+    detailed_at  = CASE WHEN listings.title = EXCLUDED.title THEN listings.detailed_at END,
     location     = EXCLUDED.location,
     attrs        = EXCLUDED.attrs,
     price        = EXCLUDED.price,
@@ -532,6 +634,7 @@ ON CONFLICT (source, external_id) DO UPDATE SET
     fingerprint  = CASE WHEN EXCLUDED.fingerprint <> '' THEN EXCLUDED.fingerprint ELSE listings.fingerprint END,
     last_seen_at = now(),
     is_active    = TRUE
+RETURNING (xmax = 0)::boolean AS is_new
 `
 
 type StoreScannedParams struct {
@@ -551,8 +654,9 @@ type StoreScannedParams struct {
 
 // Stores what a full scan saw without announcing it: a new row is marked
 // not yet seen by a feed (see UpsertListing); a known one is refreshed.
-func (q *Queries) StoreScanned(ctx context.Context, arg StoreScannedParams) error {
-	_, err := q.db.Exec(ctx, storeScanned,
+// Tells whether it was new, as UpsertListing.
+func (q *Queries) StoreScanned(ctx context.Context, arg StoreScannedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, storeScanned,
 		arg.Source,
 		arg.ExternalID,
 		arg.Feed,
@@ -566,7 +670,9 @@ func (q *Queries) StoreScanned(ctx context.Context, arg StoreScannedParams) erro
 		arg.PostedAt,
 		arg.Fingerprint,
 	)
-	return err
+	var is_new bool
+	err := row.Scan(&is_new)
+	return is_new, err
 }
 
 const storedIn = `-- name: StoredIn :many
@@ -611,6 +717,82 @@ func (q *Queries) StoredIn(ctx context.Context, arg StoredInParams) ([]StoredInR
 	var items []StoredInRow
 	for rows.Next() {
 		var i StoredInRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ExternalID,
+			&i.Feed,
+			&i.Location,
+			&i.Title,
+			&i.Url,
+			&i.Price,
+			&i.PriceValue,
+			&i.ImageUrl,
+			&i.Attrs,
+			&i.PostedAt,
+			&i.Fingerprint,
+			&i.IsActive,
+			&i.Detailed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const storedLike = `-- name: StoredLike :many
+SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
+       (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
+       (detailed_at IS NOT NULL)::boolean AS detailed
+FROM listings
+WHERE source = $1 AND starts_with(location, $2::text) AND price_value IS NOT NULL
+  AND attrs->>'make' = $3::text AND attrs->>'model' = $4::text
+ORDER BY last_seen_at DESC
+LIMIT 5000
+`
+
+type StoredLikeParams struct {
+	Source   string
+	Location string
+	Make     string
+	Model    string
+}
+
+type StoredLikeRow struct {
+	ID          int64
+	ExternalID  string
+	Feed        string
+	Location    string
+	Title       string
+	Url         string
+	Price       string
+	PriceValue  *float64
+	ImageUrl    string
+	Attrs       []byte
+	PostedAt    pgtype.Timestamptz
+	Fingerprint string
+	IsActive    bool
+	Detailed    bool
+}
+
+// StoredIn, of one make and model: what a single car is compared with.
+func (q *Queries) StoredLike(ctx context.Context, arg StoredLikeParams) ([]StoredLikeRow, error) {
+	rows, err := q.db.Query(ctx, storedLike,
+		arg.Source,
+		arg.Location,
+		arg.Make,
+		arg.Model,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StoredLikeRow
+	for rows.Next() {
+		var i StoredLikeRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.ExternalID,
@@ -708,6 +890,8 @@ ON CONFLICT (source, external_id) DO UPDATE SET
                         THEN EXCLUDED.feed ELSE listings.feed END,
     title        = EXCLUDED.title,
     url          = EXCLUDED.url,
+    -- Another title: the ad was edited, so its page is to be read again.
+    detailed_at  = CASE WHEN listings.title = EXCLUDED.title THEN listings.detailed_at END,
     location     = EXCLUDED.location,
     attrs        = EXCLUDED.attrs,
     price        = EXCLUDED.price,

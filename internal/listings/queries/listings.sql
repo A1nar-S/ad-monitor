@@ -19,6 +19,8 @@ ON CONFLICT (source, external_id) DO UPDATE SET
                         THEN EXCLUDED.feed ELSE listings.feed END,
     title        = EXCLUDED.title,
     url          = EXCLUDED.url,
+    -- Another title: the ad was edited, so its page is to be read again.
+    detailed_at  = CASE WHEN listings.title = EXCLUDED.title THEN listings.detailed_at END,
     location     = EXCLUDED.location,
     attrs        = EXCLUDED.attrs,
     price        = EXCLUDED.price,
@@ -32,9 +34,10 @@ ON CONFLICT (source, external_id) DO UPDATE SET
     seen_by_feed = TRUE
 RETURNING (xmax = 0)::boolean AS is_new;
 
--- name: StoreScanned :exec
+-- name: StoreScanned :one
 -- Stores what a full scan saw without announcing it: a new row is marked
 -- not yet seen by a feed (see UpsertListing); a known one is refreshed.
+-- Tells whether it was new, as UpsertListing.
 INSERT INTO listings (
     source, external_id, feed, title, url, location, attrs, price, price_value, image_url, posted_at, fingerprint, seen_by_feed
 ) VALUES (
@@ -45,6 +48,8 @@ ON CONFLICT (source, external_id) DO UPDATE SET
                         THEN EXCLUDED.feed ELSE listings.feed END,
     title        = EXCLUDED.title,
     url          = EXCLUDED.url,
+    -- Another title: the ad was edited, so its page is to be read again.
+    detailed_at  = CASE WHEN listings.title = EXCLUDED.title THEN listings.detailed_at END,
     location     = EXCLUDED.location,
     attrs        = EXCLUDED.attrs,
     price        = EXCLUDED.price,
@@ -52,7 +57,13 @@ ON CONFLICT (source, external_id) DO UPDATE SET
     image_url    = EXCLUDED.image_url,
     fingerprint  = CASE WHEN EXCLUDED.fingerprint <> '' THEN EXCLUDED.fingerprint ELSE listings.fingerprint END,
     last_seen_at = now(),
-    is_active    = TRUE;
+    is_active    = TRUE
+RETURNING (xmax = 0)::boolean AS is_new;
+
+-- name: RetireReplaced :execrows
+-- The other ads stored at an address a new one now has are off the site.
+UPDATE listings SET is_active = FALSE
+WHERE source = @source AND url = @url AND url <> '' AND external_id <> @external_id AND is_active;
 
 -- name: UnseenSince :many
 -- Active ads not seen since a scan began: gone from the site if the scan
@@ -154,10 +165,37 @@ SELECT id, source, external_id, feed, title, url, location, price, price_value, 
        detailed_at
 FROM listings WHERE id = @id;
 
+-- name: ListingsByURL :many
+-- The ads stored at an address, the one seen last first.
+SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
+       (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
+       (detailed_at IS NOT NULL)::boolean AS detailed
+FROM listings WHERE source = @source AND url = @url
+ORDER BY last_seen_at DESC, id DESC;
+
+-- name: StoredLike :many
+-- StoredIn, of one make and model: what a single car is compared with.
+SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
+       (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
+       (detailed_at IS NOT NULL)::boolean AS detailed
+FROM listings
+WHERE source = @source AND starts_with(location, @location::text) AND price_value IS NOT NULL
+  AND attrs->>'make' = @make::text AND attrs->>'model' = @model::text
+ORDER BY last_seen_at DESC
+LIMIT 5000;
+
 -- name: SaveListingDetails :exec
--- details replaces the previous read: the ad page is the whole truth.
-UPDATE listings SET details = @details, detailed_at = now()
-WHERE source = @source AND external_id = @external_id;
+-- Keeps what the ad page adds to the list page's attrs. read is all that was
+-- known once it was read, before what was known until then (both with the
+-- list's attrs, and an earlier read's). A key is the page's if the page
+-- changed it or an earlier read did: one it only passed on is the list's,
+-- which may have changed since. It replaces the previous read: the ad page
+-- is the whole truth.
+UPDATE listings l SET detailed_at = now(), details = (
+    SELECT COALESCE(jsonb_object_agg(e.key, e.value), '{}'::jsonb) FROM jsonb_each(@read::jsonb) e
+    WHERE l.attrs->e.key IS DISTINCT FROM e.value
+      AND (@before::jsonb->e.key IS DISTINCT FROM e.value OR COALESCE(l.details ? e.key, FALSE)))
+WHERE l.source = @source AND l.external_id = @external_id;
 
 -- name: MarkListingGone :exec
 -- The ad's page says it was removed; the next purge forgets it.

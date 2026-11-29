@@ -2,7 +2,7 @@
 // CSDD inspection table.
 //
 //	admin migrate
-//	admin purge [-older-than 1440h]
+//	admin purge [-older-than 720h]
 //	admin ss-codebook [-only cars|flats]
 //	admin rrr-codebook
 //	admin csdd-inspections [-years 3] [-file path:year]
@@ -46,7 +46,7 @@ func run() error {
 	_ = godotenv.Load() // optional
 
 	if len(os.Args) < 2 {
-		return fmt.Errorf("usage: admin migrate | purge [-older-than 1440h] | ss-codebook [-only cars|flats] | rrr-codebook | csdd-inspections | dlq list|replay <topic>")
+		return fmt.Errorf("usage: admin migrate | purge [-older-than 720h] | ss-codebook [-only cars|flats] | rrr-codebook | csdd-inspections | dlq list|replay <topic>")
 	}
 	cmd, args := os.Args[1], os.Args[2:]
 	if cmd == "dlq" {

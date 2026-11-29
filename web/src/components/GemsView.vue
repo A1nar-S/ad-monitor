@@ -127,6 +127,12 @@ const chips = computed<Chip[]>(() => {
   const out: Chip[] = []
   const set = (patch: Partial<GemQuery>) =>
     (query.value = { ...query.value, ...patch })
+  if (q.q)
+    out.push({
+      id: 'q',
+      label: `“${q.q}”`,
+      clear: () => set({ q: '' }),
+    })
   if (q.buy)
     out.push({
       id: 'buy',

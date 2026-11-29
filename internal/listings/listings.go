@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"reflect"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -107,6 +106,11 @@ func (s *Service) Ingest(ctx context.Context, l events.ListingDiscovered) (bool,
 		if isNew, err = q.UpsertListing(ctx, params); err != nil {
 			return fmt.Errorf("upsert %s/%s: %w", l.Source, l.ExternalID, err)
 		}
+		if isNew {
+			if err := retireReplaced(ctx, q, l); err != nil {
+				return err
+			}
+		}
 		isNew = isNew || scannedOnly != nil && *scannedOnly
 		if !isNew || seeding {
 			result = "known"
@@ -134,6 +138,18 @@ func (s *Service) Ingest(ctx context.Context, l events.ListingDiscovered) (bool,
 		}
 	}
 	return isNew, err
+}
+
+// retireReplaced marks gone the ads whose address the new ad l now has.
+func retireReplaced(ctx context.Context, q *listingsdb.Queries, l events.ListingDiscovered) error {
+	n, err := q.RetireReplaced(ctx, listingsdb.RetireReplacedParams{Source: l.Source, Url: l.URL, ExternalID: l.ExternalID})
+	if err != nil {
+		return fmt.Errorf("retire ads replaced by %s/%s: %w", l.Source, l.ExternalID, err)
+	}
+	if n > 0 {
+		slog.Info("address reused", "source", l.Source, "id", l.ExternalID, "retired", n)
+	}
+	return nil
 }
 
 // repostOf looks for earlier ads of l's item; nil when there are none or
@@ -306,24 +322,30 @@ func (s *Service) Get(ctx context.Context, id int64) (Stored, error) {
 	return st, nil
 }
 
-// SaveDetails keeps what an ad page added to a listing (enriched, compared
-// with the feed's version before), so the dashboard can show it and
-// previews can filter on it. The feed's attrs are left alone: every scrape
-// rewrites them.
-func (s *Service) SaveDetails(ctx context.Context, before, enriched events.ListingDiscovered) error {
-	details := map[string]any{}
-	for k, v := range enriched.Attrs {
-		if old, ok := before.Attrs[k]; !ok || !reflect.DeepEqual(old, v) {
-			details[k] = v
-		}
+// SaveDetails keeps what an ad page added to a listing (read: before with
+// the page's facts), so the dashboard can show it and previews can filter on
+// it. The feed's attrs are left alone: every scrape rewrites them.
+func (s *Service) SaveDetails(ctx context.Context, before, read events.ListingDiscovered) error {
+	was, err := attrsJSON(before)
+	if err != nil {
+		return err
 	}
-	raw, err := json.Marshal(details)
+	now, err := attrsJSON(read)
 	if err != nil {
 		return err
 	}
 	return s.q.SaveListingDetails(ctx, listingsdb.SaveListingDetailsParams{
-		Details: raw, Source: enriched.Source, ExternalID: enriched.ExternalID,
+		Before: was, Read: now, Source: read.Source, ExternalID: read.ExternalID,
 	})
+}
+
+// attrsJSON is l's attrs for a JSONB parameter. None is an empty object: "null"
+// would be valid JSON but not one.
+func attrsJSON(l events.ListingDiscovered) ([]byte, error) {
+	if l.Attrs == nil {
+		return []byte("{}"), nil
+	}
+	return json.Marshal(l.Attrs)
 }
 
 // PeerQuery picks the stored ads a car is priced against.
@@ -371,7 +393,14 @@ func (s *Service) storeScanned(ctx context.Context, l events.ListingDiscovered) 
 	if err != nil {
 		return err
 	}
-	return s.q.StoreScanned(ctx, listingsdb.StoreScannedParams(params))
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		isNew, err := q.StoreScanned(ctx, listingsdb.StoreScannedParams(params))
+		if err != nil || !isNew {
+			return err
+		}
+		return retireReplaced(ctx, q, l)
+	})
 }
 
 // UnseenSince lists the active ads of source not seen since since, with
@@ -411,13 +440,37 @@ func (s *Service) StoredIn(ctx context.Context, source, location string) ([]Stor
 	if err != nil {
 		return nil, err
 	}
+	return storedAds(source, rows, func(r listingsdb.StoredInRow) listingsdb.StoredInRow { return r }), nil
+}
+
+// StoredLike is StoredIn of one make and model, the latest 5000.
+func (s *Service) StoredLike(ctx context.Context, source, location, carMake, model string) ([]StoredAd, error) {
+	rows, err := s.q.StoredLike(ctx, listingsdb.StoredLikeParams{Source: source, Location: location, Make: carMake, Model: model})
+	if err != nil {
+		return nil, err
+	}
+	return storedAds(source, rows, func(r listingsdb.StoredLikeRow) listingsdb.StoredInRow { return listingsdb.StoredInRow(r) }), nil
+}
+
+// ByURL returns the ads of source stored at an address, the one seen last
+// first. A site can give one ad's address to another.
+func (s *Service) ByURL(ctx context.Context, source, url string) ([]StoredAd, error) {
+	rows, err := s.q.ListingsByURL(ctx, listingsdb.ListingsByURLParams{Source: source, Url: url})
+	if err != nil {
+		return nil, err
+	}
+	return storedAds(source, rows, func(r listingsdb.ListingsByURLRow) listingsdb.StoredInRow { return listingsdb.StoredInRow(r) }), nil
+}
+
+func storedAds[R any](source string, rows []R, as func(R) listingsdb.StoredInRow) []StoredAd {
 	out := make([]StoredAd, len(rows))
-	for i, r := range rows {
+	for i, row := range rows {
+		r := as(row)
 		l := fromRow(source, r.ExternalID, r.Feed, r.Title, r.Url, r.Location, r.Price, r.PriceValue, r.ImageUrl, r.Attrs, r.PostedAt)
 		l.Fingerprint = r.Fingerprint
 		out[i] = StoredAd{ID: r.ID, Listing: l, Active: r.IsActive, Detailed: r.Detailed}
 	}
-	return out, nil
+	return out
 }
 
 // MarkGone records that a listing's ad page is gone.
@@ -469,12 +522,9 @@ func (s *Service) Purge(ctx context.Context, olderThan time.Duration) (int64, er
 }
 
 func upsertParams(l events.ListingDiscovered) (listingsdb.UpsertListingParams, error) {
-	attrs, err := json.Marshal(l.Attrs)
+	attrs, err := attrsJSON(l)
 	if err != nil {
 		return listingsdb.UpsertListingParams{}, err
-	}
-	if l.Attrs == nil {
-		attrs = []byte("{}") // the column is NOT NULL; "null" would be valid JSON but not an object
 	}
 	return listingsdb.UpsertListingParams{
 		Source:      l.Source,

@@ -5,9 +5,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/gems"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/gems/cars"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/listings"
+	"github.com/A1nar-S/advertisiment-monitoring/internal/platform/config"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/scraping"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/sources"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/web"
@@ -31,7 +33,24 @@ func gemCategories() []gems.Category { return []gems.Category{cars.Category{}} }
 type gemStore struct{ *listings.Service }
 
 func (s gemStore) Stored(ctx context.Context, source, location string) ([]gems.Item, error) {
-	rows, err := s.StoredIn(ctx, source, location)
+	return gemItems(s.StoredIn(ctx, source, location))
+}
+
+func (s gemStore) ByURL(ctx context.Context, source, url string) ([]gems.Item, error) {
+	return gemItems(s.Service.ByURL(ctx, source, url))
+}
+
+// Like: every category so far is cars, which compare by make and model.
+func (s gemStore) Like(ctx context.Context, location string, l events.ListingDiscovered) ([]gems.Item, error) {
+	carMake, _ := l.Str("make")
+	model, _ := l.Str("model")
+	if carMake == "" || model == "" {
+		return nil, nil
+	}
+	return gemItems(s.StoredLike(ctx, l.Source, location, carMake, model))
+}
+
+func gemItems(rows []listings.StoredAd, err error) ([]gems.Item, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +64,7 @@ func (s gemStore) Stored(ctx context.Context, source, location string) ([]gems.I
 // runGemScans runs the scans admins request, spacing feed and ad-page
 // requests with the regular scraping's throttles.
 func runGemScans(ctx context.Context, svc *gems.Service, store *listings.Service, pub publisher, reg sources.Registry,
-	throttles map[string]*scraping.Throttle, detailGap, rerateEvery time.Duration, wg *sync.WaitGroup) {
+	throttles map[string]*scraping.Throttle, cfg config.Scraper, wg *sync.WaitGroup) {
 	scanner := &gems.Scanner{
 		Service: svc, Store: gemStore{store}, Keep: pub.listing, KeepAdPage: pub.adPage, Sources: reg,
 		Wait: func(ctx context.Context, source string) bool {
@@ -54,7 +73,8 @@ func runGemScans(ctx context.Context, svc *gems.Service, store *listings.Service
 			}
 			return ctx.Err() == nil
 		},
-		DetailGap: detailGap, MaxPages: gemMaxPages, PollEvery: gemPollEvery, RerateEvery: rerateEvery,
+		DetailGap: cfg.GemDetailGap, MaxPages: gemMaxPages, PollEvery: gemPollEvery,
+		RerateEvery: cfg.GemRerateEvery, FullEvery: cfg.GemFullEvery,
 	}
 	wg.Add(1)
 	go func() {
