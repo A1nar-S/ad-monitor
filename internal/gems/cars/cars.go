@@ -52,6 +52,19 @@ func (Category) Belongs(src sources.Source, l events.ListingDiscovered) bool {
 	return ok && ads.RateableCar(l)
 }
 
+// Brief: a car's make and model, and what its attrs say; its title when
+// those are not known.
+func (Category) Brief(src sources.Source, l events.ListingDiscovered) (string, map[string]any) {
+	if ads, ok := src.(sources.CarAds); ok {
+		if c, ok := deals.CarOf(l, ads.CarTerm); ok {
+			return heading(c), attrsOf(c, l, deals.Ratings{})
+		}
+	}
+	return l.Title, map[string]any{}
+}
+
+func heading(c deals.Car) string { return c.Make + " " + c.Model }
+
 // Rater rates every active car for sale among items against all of them:
 // sold ones still count, their asking prices are the market.
 func (Category) Rater(src sources.Source, items []gems.Item) (gems.Rater, bool) {
@@ -71,6 +84,9 @@ func (Category) Rater(src sources.Source, items []gems.Item) (gems.Rater, bool) 
 	}
 	return r, true
 }
+
+// textAttr is the attr an ad page's full description is kept in.
+const textAttr = "text"
 
 // peerYears: similar cars are within this many model years.
 const peerYears = 2
@@ -139,9 +155,11 @@ func (r *rater) Rate(i int) (gems.Rated, bool) {
 	score := ratings.Score()
 	x := gems.Rated{
 		Item: i, Score: score, Display: deals.Display(score), Buy: buyNames[b],
-		Heading: c.car.Make + " " + c.car.Model, Overall: overall, Fields: deals.FieldsOf(ratings),
+		Heading: heading(c.car), Overall: overall, Fields: deals.FieldsOf(ratings),
 		Candidate: deals.Candidate(ratings), Attrs: attrsOf(c.car, c.item.Listing, ratings),
 	}
+	text, _ := c.item.Listing.Str(textAttr)
+	x.Text = strings.Join([]string{x.Heading, c.item.Listing.Title, text}, " ")
 	for _, p := range ratings.Components() {
 		x.Components = append(x.Components, gems.Component{
 			Key: p.Key, X: p.X, Weight: p.Weight, Points: p.Points, Score: deals.DisplayPoints(p.Points, score), Why: p.Why,

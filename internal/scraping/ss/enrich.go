@@ -1,12 +1,8 @@
 package ss
 
 import (
-	"bytes"
 	"context"
-	"errors"
-	"fmt"
 	"io"
-	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -31,32 +27,32 @@ func (*Client) EnrichableKeys() []string {
 }
 
 // Enrich implements sources.Enricher: it reads the ad's page and adds what
-// the feed table lacks. Throttled by the client's gap (WithGap).
+// the feed table lacks. Throttled by the client's gap (WithGap). An ad whose
+// address no longer shows it is sources.ErrGone.
 func (c *Client) Enrich(ctx context.Context, l events.ListingDiscovered) (events.ListingDiscovered, error) {
 	cb := codebookFor(l.Location)
 	if cb == nil || l.URL == "" {
 		return l, nil
 	}
-	body, err := c.get(ctx, c.adURL(l.URL))
-	var se *StatusError
-	if errors.As(err, &se) && (se.Code == http.StatusNotFound || se.Code == http.StatusGone) {
+	p, err := c.page(ctx, l.URL)
+	if err != nil {
+		return l, err
+	}
+	// The page may be the archive's, or show another ad (see adpage.go): this
+	// one is off the list either way, and that page's facts are not its own.
+	if n := p.number(); p.archived() || n != "" && l.ExternalID != "" && n != l.ExternalID {
 		return l, sources.ErrGone
 	}
-	if err != nil {
-		return l, err
-	}
-	if !bytes.Contains(body, []byte("tdo_")) {
-		return l, sources.ErrGone // ss.com shows a "removed" page with 200
-	}
-	attrs, err := parseAdPage(cb, bytes.NewReader(body))
-	if err != nil {
-		return l, err
-	}
+	attrs := p.attrs(cb)
 
 	out := l
 	out.Attrs = make(map[string]any, len(l.Attrs)+len(attrs))
 	for k, v := range l.Attrs {
 		out.Attrs[k] = v
+	}
+	// l may carry an earlier read: what the page no longer says goes.
+	for _, k := range append(cb.AdKeys(), TextAttr, InspectionUntilAttr, seatsAttr) {
+		delete(out.Attrs, k)
 	}
 	for k, v := range attrs {
 		out.Attrs[k] = v // the ad page is the more exact one (petrol vs petrol/gas)
@@ -78,6 +74,8 @@ func (c *Client) adURL(u string) string {
 // "2027-02", read from its ad page.
 const InspectionUntilAttr = "inspection_until"
 
+const seatsAttr = "seats"
+
 var (
 	inspectionRe = regexp.MustCompile(`\d{2}\.\d{4}`)
 	leadingNum   = regexp.MustCompile(`^[\d.,\s]+`)
@@ -92,17 +90,19 @@ func ParseAdPage(r io.Reader) (map[string]any, error) {
 	return parseAdPage(cb, r)
 }
 
-// parseAdPage reads an ad page through cb. Cells are td#tdo_<field ID>, the
-// same IDs as the search form; a car's equipment is bold (b.auto_c) under
-// its group heading.
 func parseAdPage(cb *Codebook, r io.Reader) (map[string]any, error) {
-	doc, err := goquery.NewDocumentFromReader(r)
+	p, err := newAdPage(r)
 	if err != nil {
-		return nil, fmt.Errorf("parse ad page: %w", err)
+		return nil, err
 	}
-	cell := func(id string) string {
-		return strings.Join(strings.Fields(doc.Find("td#tdo_"+id).First().Text()), " ")
-	}
+	return p.attrs(cb), nil
+}
+
+// attrs reads an ad page through cb. Cells are td#tdo_<field ID>, the same
+// IDs as the search form; a car's equipment is bold (b.auto_c) under its
+// group heading.
+func (p adPage) attrs(cb *Codebook) map[string]any {
+	doc, cell := p.doc, p.cell
 	attrs := map[string]any{}
 	set := func(key string, o Option, ok bool) {
 		if ok {
@@ -122,7 +122,7 @@ func parseAdPage(cb *Codebook, r io.Reader) (map[string]any, error) {
 		}
 	}
 	if cb.Category != CarsCategory {
-		return attrs, nil
+		return attrs
 	}
 
 	if f, ok := cb.Field("fuel"); ok {
@@ -151,7 +151,7 @@ func parseAdPage(cb *Codebook, r io.Reader) (map[string]any, error) {
 		set("region", o, ok)
 	}
 	if n, err := strconv.Atoi(strings.Fields(cell("1716") + " x")[0]); err == nil {
-		attrs["seats"] = float64(n)
+		attrs[seatsAttr] = float64(n)
 	}
 	if d := description(doc); d != "" {
 		attrs[TextAttr] = d
@@ -176,7 +176,7 @@ func parseAdPage(cb *Codebook, r io.Reader) (map[string]any, error) {
 			attrs["equipment"] = have
 		}
 	}
-	return attrs, nil
+	return attrs
 }
 
 // maxText caps the description kept for keyword search.

@@ -44,6 +44,9 @@ func (s *server) routeGems(mux *http.ServeMux) {
 	mux.Handle("GET /api/gems/sources", s.guestOK(s.gemSources))
 	mux.Handle("GET /api/gems", s.guestOK(s.listGems))
 	mux.Handle("GET /api/gems/scan", s.guestOK(s.gemScan))
+	if s.GemCheck != nil {
+		mux.Handle("GET /api/gems/check", s.guestOK(s.checkGem))
+	}
 	mux.Handle("POST /api/gems/scan", s.auth(s.admin(s.requestGemScan)))
 }
 
@@ -205,8 +208,11 @@ var langCode = regexp.MustCompile(`^[a-z]{2}$`)
 // page is below it, and it keeps the database's int32 offsets in range.
 const maxGemParam = 1e7
 
+// maxGemText bounds the words a list is searched for.
+const maxGemText = 200
+
 // listGems: ?source=&category=&buy=&sort=&page=&minPrice=&maxPrice=&detailed=1
-// &lang= (the reader's language, a two-letter code), and the category's fields: a choice as <key>=value (repeated: any of
+// &q= (words the ad's text must have) &lang= (the reader's language, a two-letter code), and the category's fields: a choice as <key>=value (repeated: any of
 // them), a range as <key>_min= and <key>_max=.
 func (s *server) listGems(w http.ResponseWriter, r *http.Request, _ subscriptions.Owner) {
 	v := r.URL.Query()
@@ -230,6 +236,10 @@ func (s *server) listGems(w http.ResponseWriter, r *http.Request, _ subscription
 		MinPrice: num("minPrice"), MaxPrice: num("maxPrice"), Page: int(num("page")),
 		DetailedOnly: v.Get("detailed") == "1" || v.Get("detailed") == "true",
 		Choices:      map[string][]string{}, Ranges: map[string][2]float64{},
+		Text: v.Get("q"),
+	}
+	if len(q.Text) > maxGemText {
+		bad = "q is too long"
 	}
 	if lang := v.Get("lang"); langCode.MatchString(lang) {
 		q.Lang = lang

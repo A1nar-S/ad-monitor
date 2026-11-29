@@ -11,6 +11,7 @@ export type Route =
   | { name: 'alerts' }
   | { name: 'overview' }
   | { name: 'gems' }
+  | { name: 'check' }
 
 const path = ref(location.pathname)
 
@@ -19,6 +20,8 @@ export const route = computed<Route>(() => {
   if (parts[0] === 'alerts') return { name: 'alerts' }
   if (parts[0] === 'overview') return { name: 'overview' }
   if (parts[0] === 'gems') return { name: 'gems' }
+  // A listing's own path (/msg/lv/…) opens its check.
+  if (parts[0] === 'check' || parts[0] === 'msg') return { name: 'check' }
   if (parts[0] === 'watches' && parts[1] === 'new')
     return { name: 'watch', id: 'new' }
   if (parts[0] === 'watches' && /^\d+$/.test(parts[1] ?? ''))

@@ -3,8 +3,10 @@ package ss
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -37,10 +39,14 @@ type Client struct {
 	gap     time.Duration
 	mu      sync.Mutex
 	lastReq time.Time
+
+	// retryWait is the pause before a failed request is made again, three
+	// times as long before the last one; tests shorten it.
+	retryWait time.Duration
 }
 
 func NewClient(timeout time.Duration) *Client {
-	return &Client{http: &http.Client{Timeout: timeout}, base: baseURL}
+	return &Client{http: &http.Client{Timeout: timeout}, base: baseURL, retryWait: time.Second}
 }
 
 // WithBaseURL points the client at another host (a local fake in tests).
@@ -111,8 +117,41 @@ func (c *Client) throttle(ctx context.Context) error {
 // maxPage caps a page read; ss.com pages are well under 1 MB.
 const maxPage = 4 << 20
 
-// get GETs url, throttled by gap when one is set.
+// getTries is how often get asks for a page before it gives up.
+const getTries = 3
+
+// get GETs url, throttled by gap when one is set. A request that timed out,
+// broke off or met a broken server is made again: the site does that now
+// and then. One it refused (403, 429, 503) is not: the caller backs off.
 func (c *Client) get(ctx context.Context, url string) ([]byte, error) {
+	wait := c.retryWait
+	for try := 1; ; try++ {
+		body, err := c.getOnce(ctx, url)
+		if err == nil || try == getTries || ctx.Err() != nil || !retryable(err) {
+			return body, err
+		}
+		slog.Debug("request failed, trying again", "url", url, "try", try, "err", err)
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil, err
+		case <-t.C:
+		}
+		wait *= 3
+	}
+}
+
+// retryable: the failure is likely a passing one, not an answer.
+func retryable(err error) bool {
+	var se *StatusError
+	if !errors.As(err, &se) {
+		return true // no (whole) answer
+	}
+	return se.Code == http.StatusInternalServerError || se.Code == http.StatusBadGateway || se.Code == http.StatusGatewayTimeout
+}
+
+func (c *Client) getOnce(ctx context.Context, url string) ([]byte, error) {
 	if c.gap > 0 {
 		if err := c.throttle(ctx); err != nil {
 			return nil, err

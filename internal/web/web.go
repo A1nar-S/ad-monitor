@@ -66,6 +66,8 @@ type Config struct {
 	Gems           Gems
 	GemSources     []GemSource
 	RequestGemScan func(context.Context, events.GemScanRequested) error
+	// GemCheck rates a listing given its address; nil turns it off.
+	GemCheck GemCheck
 }
 
 const (
@@ -80,6 +82,9 @@ type server struct {
 	secure bool
 	watch  *watchState
 	live   liveLimiter
+
+	checking checkLimiter
+	checks   checkCache
 }
 
 type ctxKey struct{}

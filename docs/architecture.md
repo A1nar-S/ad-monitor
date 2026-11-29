@@ -66,9 +66,9 @@ flowchart LR
 |---|---|---|
 | scraper | Polls the feeds searches need, through each site's adapter; publishes every ad seen; runs gem scans | gems |
 | ingest | Stores ads and what ad pages showed; outboxes the new ones (reposts marked) | listings |
-| matcher | Matches new ads to searches; reads ad pages when needed; rates car alerts | matching |
+| matcher | Matches new ads to searches; reads ad pages when needed (again later if one fails); rates car alerts | matching |
 | notifier | Delivers alerts, idempotent, with burst digests | notifications |
-| api | Dashboard and JSON API, chat bot (`/watch`, `/searches`, `/dashboard`), price watches | subscriptions |
+| api | Dashboard and JSON API, checks of one listing by its link, chat bot (`/watch`, `/searches`, `/dashboard`), price watches | subscriptions |
 
 A reader waits at start until the owner has migrated the schema it was built
 for (`AwaitSchema`). `admin` (migrate, purge) acts for every owner.
@@ -109,7 +109,7 @@ flowchart TB
     events[events: Kafka payloads]
     listings[listings] --- t1[(listings, listings_outbox, feed_state)]
     subs[subscriptions] --- t2[(users, accounts, channels, searches, sessions, login_tokens, settings, watch_targets, watches, watch_prices, watch_alerts)]
-    match[matching] --- t5[(matches)]
+    match[matching] --- t5[(matches, ad_retries)]
     notif[notifications] --- t3[(deliveries, digest_queue)]
     gemsl[gems + categories] --- t4[(gem_scans, gems)]
     scraping[sources + scraping: one adapter per site]
@@ -125,6 +125,7 @@ flowchart LR
     adapter -. optional .-> cat[sources.Catalog<br/>search form fields]
     adapter -. optional .-> enr[sources.Enricher<br/>ad page details]
     adapter -. optional .-> car[sources.CarAds<br/>car verdicts]
+    adapter -. optional .-> read[sources.AdReader<br/>one ad by its link]
     src --> reg[app.KnownSources<br/>register once]
 ```
 
@@ -157,6 +158,7 @@ sequenceDiagram
 
 - **No lost ads:** a listing and its outbox row commit together; Kafka keeps offsets per service.
 - **Outages delay, never dead-letter:** a record failing because Postgres or Kafka is down is retried until they are back.
+- **Filters hold:** an ad whose page cannot be read waits and is tried again before anyone is told unchecked.
 - **No duplicate alerts:** the notifier dedupes by `search:source:ad`.
 - **Polite scraping:** searches share feeds, requests are spaced, failures back off.
 - **Details are kept:** ad-page facts live in `listings.details`, which scrapes don't overwrite.
