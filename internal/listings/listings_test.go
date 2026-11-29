@@ -3,8 +3,11 @@ package listings
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -217,6 +220,181 @@ func TestDetailsSurviveScrapes(t *testing.T) {
 	}
 	if _, err := svc.Get(ctx, got.ID+100); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing listing: err = %v, want ErrNotFound", err)
+	}
+}
+
+// Reading an ad's page again keeps what the first read added: it is the
+// listing as stored, details merged, that comes back enriched.
+func TestDetailsReadAgain(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := context.Background()
+	l := listing("1", "")
+	l.Attrs = map[string]any{"rooms": 2.0, "fuel": "petrol"}
+	if _, err := svc.Ingest(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	read := l
+	read.Attrs = map[string]any{"rooms": 2.0, "fuel": "petrol/gas", "region": "Rīga"}
+	for range 2 {
+		if err := svc.KeepAdPage(ctx, events.AdPageRead{Listing: l, Read: &read}); err != nil {
+			t.Fatal(err)
+		}
+		recent, err := svc.Recent(ctx, "ss.com", 1)
+		if err != nil || len(recent) != 1 || !reflect.DeepEqual(recent[0].Listing.Attrs, read.Attrs) {
+			t.Fatalf("attrs = %v (err %v), want %v", recent, err, read.Attrs)
+		}
+		l = recent[0].Listing
+	}
+	// What the page no longer says goes.
+	read.Attrs = map[string]any{"rooms": 2.0, "fuel": "petrol/gas"}
+	if err := svc.KeepAdPage(ctx, events.AdPageRead{Listing: l, Read: &read}); err != nil {
+		t.Fatal(err)
+	}
+	if recent, _ := svc.Recent(ctx, "ss.com", 1); !reflect.DeepEqual(recent[0].Listing.Attrs, read.Attrs) {
+		t.Errorf("attrs = %v, want %v", recent[0].Listing.Attrs, read.Attrs)
+	}
+}
+
+// A read that was under way when the list's facts changed does not bring the
+// old ones back, then or at a later read.
+func TestDetailsReadMeanwhile(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := context.Background()
+	l := listing("1", "")
+	ingest := func(km float64) events.ListingDiscovered {
+		t.Helper()
+		l.Attrs = map[string]any{"mileage_km": km, "fuel": "petrol"}
+		if _, err := svc.Ingest(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	keep := func(before events.ListingDiscovered, page map[string]any) events.ListingDiscovered {
+		t.Helper()
+		read := before
+		read.Attrs = maps.Clone(before.Attrs)
+		maps.Copy(read.Attrs, page)
+		if err := svc.KeepAdPage(ctx, events.AdPageRead{Listing: before, Read: &read}); err != nil {
+			t.Fatal(err)
+		}
+		recent, err := svc.Recent(ctx, "ss.com", 1)
+		if err != nil || len(recent) != 1 {
+			t.Fatalf("recent = %v, %v", recent, err)
+		}
+		return recent[0].Listing
+	}
+	page := map[string]any{"fuel": "petrol/gas", "gearbox": "manual"}
+	want := map[string]any{"mileage_km": 190000.0, "fuel": "petrol/gas", "gearbox": "manual"}
+
+	before := ingest(19000)
+	ingest(190000)
+	got := keep(before, page)
+	if !reflect.DeepEqual(got.Attrs, want) {
+		t.Errorf("attrs = %v, want %v", got.Attrs, want)
+	}
+	if got = keep(got, page); !reflect.DeepEqual(got.Attrs, want) {
+		t.Errorf("read again: attrs = %v, want %v", got.Attrs, want)
+	}
+}
+
+// An edited ad (another title) is to be read again; its old details stay
+// until then.
+func TestEditedAdIsReadAgain(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := context.Background()
+	l := listing("1", "")
+	for _, scanned := range []bool{false, true} {
+		l.Scanned, l.Title = false, "before"
+		if _, err := svc.Ingest(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+		read := l
+		read.Attrs = map[string]any{"region": "Rīga"}
+		if err := svc.SaveDetails(ctx, l, read); err != nil {
+			t.Fatal(err)
+		}
+		detailed := func() StoredAd {
+			ads, err := svc.ByURL(ctx, "ss.com", l.URL)
+			if err != nil || len(ads) != 1 {
+				t.Fatalf("stored = %+v, err %v", ads, err)
+			}
+			return ads[0]
+		}
+		l.Scanned = scanned
+		if _, err := svc.Ingest(ctx, l); err != nil || !detailed().Detailed {
+			t.Fatalf("scanned %v: seen again unchanged: detailed %v, err %v", scanned, detailed().Detailed, err)
+		}
+		l.Title = "after"
+		if _, err := svc.Ingest(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+		if a := detailed(); a.Detailed || a.Listing.Attrs["region"] != "Rīga" {
+			t.Errorf("scanned %v: edited: detailed %v, attrs %v; want unread, region kept", scanned, a.Detailed, a.Listing.Attrs)
+		}
+	}
+}
+
+// A new ad at an address another ad had: that one is off the site. A known
+// one seen again changes nothing.
+func TestAddressReused(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := context.Background()
+	at := func(id, url string, scanned bool) events.ListingDiscovered {
+		l := listing(id, "")
+		l.URL, l.Scanned = url, scanned
+		return l
+	}
+	active := func(want ...string) {
+		t.Helper()
+		got := []string{}
+		ads, err := svc.StoredIn(ctx, "ss.com", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range ads {
+			if a.Active {
+				got = append(got, a.Listing.ExternalID)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("active = %v, want %v", got, want)
+		}
+	}
+	ingest := func(ls ...events.ListingDiscovered) {
+		t.Helper()
+		for _, l := range ls {
+			if _, err := svc.Ingest(ctx, l); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	ingest(at("1", "https://x/a", false), at("2", "https://x/b", false), at("3", "", false), at("4", "", false))
+	active("1", "2", "3", "4")
+	ingest(at("5", "https://x/a", false))
+	active("2", "3", "4", "5")
+	ingest(at("6", "https://x/b", true))
+	active("3", "4", "5", "6")
+	ingest(at("5", "https://x/a", false), at("6", "https://x/b", true))
+	active("3", "4", "5", "6")
+	ads, err := svc.ByURL(ctx, "ss.com", "https://x/a")
+	if err != nil || len(ads) != 2 || ads[0].Listing.ExternalID != "5" || ads[1].Active {
+		t.Errorf("by address = %+v (err %v), want 5, then the retired 1", ads, err)
+	}
+}
+
+func TestStoredLike(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := context.Background()
+	for id, model := range map[string]string{"1": "A4", "2": "A4", "3": "A6"} {
+		l := listing(id, "")
+		l.Location, l.Attrs = "transport/cars/audi/"+strings.ToLower(model), map[string]any{"make": "Audi", "model": model}
+		if _, err := svc.Ingest(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ads, err := svc.StoredLike(ctx, "ss.com", "transport/cars/", "Audi", "A4"); err != nil || len(ads) != 2 {
+		t.Errorf("like A4 = %+v (err %v), want 2", ads, err)
 	}
 }
 
