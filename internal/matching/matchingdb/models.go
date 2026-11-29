@@ -8,6 +8,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AdRetry struct {
+	Source     string
+	ExternalID string
+	Listing    []byte
+	Attempts   int32
+	NextAt     pgtype.Timestamptz
+	CreatedAt  pgtype.Timestamptz
+}
+
 type Match struct {
 	SearchID   int64
 	Source     string
