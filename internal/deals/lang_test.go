@@ -2,6 +2,7 @@ package deals
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,7 @@ func latvianCases(t *testing.T) map[string]Ratings {
 		t.Fatal(err)
 	}
 	note := func(s Spec) *Note {
-		return &Note{Name: s.Name, Rating: s.Rating, Notes: s.Notes, NameLv: s.NameLv, NotesLv: s.NotesLv}
+		return &Note{Name: s.Name, Rating: s.Rating, Notes: s.Notes, NameLv: s.NameLv, NotesLv: s.NotesLv, Versions: s.Versions}
 	}
 	byRating := map[Rating]*Note{}
 	for _, s := range cb.Engines {
@@ -31,7 +32,8 @@ func latvianCases(t *testing.T) map[string]Ratings {
 			byRating[s.Rating] = note(s)
 		}
 	}
-	gearbox := note(cb.Gearboxes[len(cb.Gearboxes)-3]) // "ZF 6- or 8-speed automatic", named in Latvian
+	i := slices.IndexFunc(cb.Gearboxes, func(s Spec) bool { return s.Name == "ZF 6- or 8-speed automatic" }) // named in Latvian
+	gearbox := note(cb.Gearboxes[i])
 	month := func(s string) time.Time { m, _ := time.Parse("2006-01", s); return m }
 	withEquipment := []string{"climate control", "4x4", "reversing camera"}
 	missing := []string{"rear parking sensors", "panoramic roof"}
@@ -100,6 +102,48 @@ func TestLatvianLines(t *testing.T) {
 	}
 	if got := FieldsIn(cases["average"], Lv)[2].Value; !strings.Contains(got, "21 gada vecumā") {
 		t.Errorf("21 years in Latvian takes the singular: %q", got)
+	}
+}
+
+// Every entry's Latvian is Latvian, also where no case above shows it.
+func TestCodebookInLatvian(t *testing.T) {
+	cb, err := loadCodebook()
+	if err != nil {
+		t.Fatal(err)
+	}
+	english := regexp.MustCompile(`(?i)\b(the|and|or|with|from|of|is|are|its|it|if|most|some|about|turbo engine|speeds?|valves?|clutch|chain|belt|oil|plain|up)\b`)
+	for _, s := range slices.Concat(cb.Engines, cb.Gearboxes) {
+		texts := []string{Lv.pick(s.Name, s.NameLv), s.NotesLv}
+		for _, v := range s.Versions {
+			texts = append(texts, v.nameIn(Lv), v.NotesLv)
+		}
+		for _, text := range texts {
+			for _, re := range []*regexp.Regexp{englishWord, english} {
+				if w := re.FindString(text); w != "" {
+					t.Errorf("%s: %q in %q", s.Name, w, text)
+				}
+			}
+		}
+		if s.NotesLv == s.Notes {
+			t.Errorf("%s: notes not translated", s.Name)
+		}
+	}
+}
+
+func TestPlurals(t *testing.T) {
+	m := MileageRating{Km: 20000, Age: 1.2, Expected: 21600, Ratio: 0.9}
+	if got := m.Text(); !strings.Contains(got, "at 1 year,") {
+		t.Errorf("one year = %q", got)
+	}
+	until := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for months, want := range map[int][2]string{0: {"this month", "šomēnes"}, 1: {"1 month left", "vēl 1 mēn."}, 2: {"2 months left", "vēl 2 mēn."}} {
+		r := InspectionRating{Valid: true, Until: until, MonthsLeft: months}
+		if got := r.TextIn(En); !strings.Contains(got, "("+want[0]+")") {
+			t.Errorf("%d months = %q", months, got)
+		}
+		if got := r.TextIn(Lv); !strings.Contains(got, "("+want[1]+")") {
+			t.Errorf("%d months in Latvian = %q", months, got)
+		}
 	}
 }
 

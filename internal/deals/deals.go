@@ -382,10 +382,10 @@ func FieldsIn(r Ratings, l Lang) []events.Field {
 		fs = append(fs, events.Field{Name: name[3], Value: r.Inspection.TextIn(l)})
 	}
 	if r.Engine != nil {
-		fs = append(fs, events.Field{Name: name[4], Value: r.Engine.TextIn(l)})
+		fs = append(fs, events.Field{Name: name[4], Value: r.Engine.text(l, partEngine)})
 	}
 	if r.Gearbox != nil {
-		fs = append(fs, events.Field{Name: name[5], Value: r.Gearbox.TextIn(l)})
+		fs = append(fs, events.Field{Name: name[5], Value: r.Gearbox.text(l, partGearbox)})
 	}
 	if r.Reliability != nil {
 		fs = append(fs, events.Field{Name: name[7], Value: r.Reliability.TextIn(l)})

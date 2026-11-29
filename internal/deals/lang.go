@@ -6,7 +6,7 @@ import (
 )
 
 // Lang is a language the verdicts can be written in. English is the
-// package's own and the alerts'; the gem finder shows its readers theirs.
+// package's own; alerts and the gem finder show their readers theirs.
 type Lang string
 
 const (
@@ -21,12 +21,12 @@ var Langs = []Lang{En, Lv}
 // takes its arguments in the order its English comment shows; Latvian
 // reorders them with %[n] where it must.
 type phrases struct {
-	verdict  [6]string // by Verdict
-	buy      [4]string // by Buy
-	level    [3]string // by Level
-	trim     [3]string // by Level
-	rating   map[Rating]string
-	mileage  [4]string // low, usual, high, very high
+	verdict  [6]string            // by Verdict
+	buy      [4]string            // by Buy
+	level    [3]string            // by Level
+	trim     [3]string            // by Level
+	rating   map[Rating][2]string // engine, gearbox
+	mileage  [4]string            // low, usual, high, very high
 	class    map[string]string
 	fields   [8]string // overall, price, mileage, inspection, engine, gearbox, equipment, reliability
 	thousand string    // "k km"
@@ -58,9 +58,12 @@ type phrases struct {
 	equipHas         string             // list
 	equipMissing     string             // list, class
 	equipMissingJoin string             // between missing features
-	trimLine         string             // had, options, trim (after the label)
-	trimLacks        string             // list
-	trimUnticked     string             // list
+	trimLine         string             // had, options, trim by aTrim (after the label)
+	aTrim            func(name string) string
+	trimLacks        string // list
+	trimUnticked     string // list
+
+	mixedVersions [2]string // engine, gearbox: the mixed rating of one with versions
 
 	// Why, for the overall line and the breakdown.
 	whyFairPrice      string
@@ -74,7 +77,8 @@ type phrases struct {
 	whyInspectionSoon string
 	whyDurable        [2]string // engine, gearbox: name
 	whyRisky          [2]string // engine, gearbox: name
-	whyDepends        [2]string // engine, gearbox
+	whyVersion        [2]string // engine, gearbox: versions by rating
+	whyUpkeep         [2]string // engine, gearbox
 	whyOftenFails     string
 	whyRarelyFails    string
 	whyWellEquipped   string
@@ -89,8 +93,9 @@ var enPhrases = &phrases{
 	buy:     [...]string{"Likely a bad buy", "Average buy", "Potentially a good buy", "Too cheap to trust"},
 	level:   [...]string{"Basic", "Average", "Well equipped"},
 	trim:    [...]string{"Base trim", "Mid trim", "Near top trim"},
-	rating: map[Rating]string{
-		RatingGood: "Good", RatingOK: "OK", RatingMixed: "Depends", RatingRisky: "Risky",
+	rating: map[Rating][2]string{
+		RatingGood: {"Good", "Good"}, RatingOK: {"OK", "OK"}, RatingRisky: {"Risky", "Risky"},
+		RatingMixed: {"Depends on upkeep", "Depends on upkeep"},
 	},
 	mileage:  [...]string{"Low mileage", "Usual mileage", "High mileage", "Very high mileage"},
 	class:    map[string]string{},
@@ -105,31 +110,34 @@ var enPhrases = &phrases{
 	priceYearOnly:   ". Mileage unknown, so compared on year only.",
 
 	mileageLine: "%s: %s at %s, %s× the usual %s for its age.",
-	years:       func(n int) string { return strconv.Itoa(n) + " years" },
+	years:       func(n int) string { return strconv.Itoa(n) + " " + enPlural(n, "year", "years") },
 
 	inspectionGone:  "Ran out in %s: it may not be driven until it passes again, which may need repairs.",
 	inspectionNone:  "No valid technical inspection: it may not be driven until it passes, which may need repairs.",
 	inspectionValid: "Valid technical inspection.",
 	inspectionSoon:  "Valid until %s, but runs out soon (%s): budget for the next one.",
 	inspectionUntil: "Valid until %s (%s).",
-	monthsLeft:      func(n int) string { return strconv.Itoa(n) + " months left" },
-	reliability:     [...]string{"Often fails inspection", "Usual at inspection", "Rarely fails inspection"},
-	reliabilityLine: "%s: %s%% of such cars (%s) fail the technical inspection at the first attempt, %s%% of all cars that age (CSDD %s, %s %s).",
-	inspections: func(n int) string {
-		if n == 1 {
-			return "inspection"
+	monthsLeft: func(n int) string {
+		if n == 0 {
+			return "this month"
 		}
-		return "inspections"
+		return strconv.Itoa(n) + " " + enPlural(n, "month left", "months left")
 	},
+	reliability:      [...]string{"Often fails inspection", "Usual at inspection", "Rarely fails inspection"},
+	reliabilityLine:  "%s: %s%% of such cars (%s) fail the technical inspection at the first attempt, %s%% of all cars that age (CSDD %s, %s %s).",
+	inspections:      func(n int) string { return enPlural(n, "inspection", "inspections") },
 	equipBetter:      ": better than %d of %d similar ads",
 	equipClass:       " for a %s car of its age (too few similar ads with known equipment to compare)",
 	lineClass:        "Compared with what %s cars of its age usually have: too few similar ads with known equipment to compare.",
-	equipHas:         " Has %s.",
-	equipMissing:     " No %s, which %s cars of its age usually have.",
+	equipHas:         "Has %s.",
+	equipMissing:     "No %s, which %s cars of its age usually have.",
 	equipMissingJoin: ", no ",
-	trimLine:         ": has %d of the %d options a %s could have.",
-	trimLacks:        " Lacks %s.",
-	trimUnticked:     " The seller did not tick %s, which every one has, so the list may be incomplete.",
+	trimLine:         ": has %d of the %d options %s could have.",
+	aTrim:            enArticle,
+	trimLacks:        "Lacks %s.",
+	trimUnticked:     "The seller did not tick %s, which every one has, so the list may be incomplete.",
+
+	mixedVersions: [...]string{"Depends on the version", "Depends on the version"},
 
 	whyFairPrice:      "priced like similar ads",
 	whySuspicious:     "%s below similar ads, which usually means damage, a scam or a typo",
@@ -142,7 +150,8 @@ var enPhrases = &phrases{
 	whyInspectionSoon: "technical inspection runs out soon",
 	whyDurable:        [...]string{"durable engine (%s)", "durable gearbox (%s)"},
 	whyRisky:          [...]string{"risky engine (%s)", "risky gearbox (%s)"},
-	whyDepends:        [...]string{"engine depends on the version", "gearbox depends on the version"},
+	whyVersion:        [...]string{"engine depends on the version (%s)", "gearbox depends on the version (%s)"},
+	whyUpkeep:         [...]string{"engine depends on its upkeep", "gearbox depends on its upkeep"},
 	whyOftenFails:     "such cars often fail inspection",
 	whyRarelyFails:    "such cars rarely fail inspection",
 	whyWellEquipped:   "well equipped",
@@ -157,8 +166,9 @@ var lvPhrases = &phrases{
 	buy:     [...]string{"Visticamāk slikts piedāvājums", "Vidējs piedāvājums", "Potenciāli labs piedāvājums", "Pārāk lēts, lai uzticētos"},
 	level:   [...]string{"Pamata aprīkojums", "Vidējs aprīkojums", "Labi aprīkots"},
 	trim:    [...]string{"Bāzes komplektācija", "Vidēja komplektācija", "Gandrīz pilna komplektācija"},
-	rating: map[Rating]string{
-		RatingGood: "Labs", RatingOK: "Normāls", RatingMixed: "Atkarīgs no versijas", RatingRisky: "Riskants",
+	rating: map[Rating][2]string{
+		RatingGood: {"Labs", "Laba"}, RatingOK: {"Normāls", "Normāla"}, RatingRisky: {"Riskants", "Riskanta"},
+		RatingMixed: {"Atkarīgs no kopšanas", "Atkarīga no kopšanas"},
 	},
 	mileage: [...]string{"Mazs nobraukums", "Parasts nobraukums", "Liels nobraukums", "Ļoti liels nobraukums"},
 	class: map[string]string{
@@ -177,24 +187,32 @@ var lvPhrases = &phrases{
 	mileageLine: "%s: %s %s vecumā, %s× no šim vecumam parastajiem %s.",
 	years:       func(n int) string { return strconv.Itoa(n) + " " + lvPlural(n, "gada", "gadu") },
 
-	inspectionGone:   "Beidzās %s: ar to nedrīkst braukt, kamēr tā nav izieta no jauna, un tam var būt vajadzīgs remonts.",
-	inspectionNone:   "Nav derīgas tehniskās apskates: ar to nedrīkst braukt, kamēr tā nav izieta, un tam var būt vajadzīgs remonts.",
-	inspectionValid:  "Derīga tehniskā apskate.",
-	inspectionSoon:   "Derīga līdz %s, bet drīz beigsies (%s): rēķinieties ar nākamās apskates izmaksām.",
-	inspectionUntil:  "Derīga līdz %s (%s).",
-	monthsLeft:       func(n int) string { return "vēl " + strconv.Itoa(n) + " mēn." },
+	inspectionGone:  "Beidzās %s: ar to nedrīkst braukt, kamēr tā nav izieta no jauna, un tam var būt vajadzīgs remonts.",
+	inspectionNone:  "Nav derīgas tehniskās apskates: ar to nedrīkst braukt, kamēr tā nav izieta, un tam var būt vajadzīgs remonts.",
+	inspectionValid: "Derīga tehniskā apskate.",
+	inspectionSoon:  "Derīga līdz %s, bet drīz beigsies (%s): rēķinieties ar nākamās apskates izmaksām.",
+	inspectionUntil: "Derīga līdz %s (%s).",
+	monthsLeft: func(n int) string {
+		if n == 0 {
+			return "šomēnes"
+		}
+		return "vēl " + strconv.Itoa(n) + " mēn."
+	},
 	reliability:      [...]string{"Bieži neiziet apskati", "Apskatē kā parasti", "Reti neiziet apskati"},
 	reliabilityLine:  "%s: %s%% šādu auto (%s) neiziet tehnisko apskati ar pirmo reizi, no visiem šī vecuma auto — %s%% (CSDD %s, %s %s).",
 	inspections:      func(n int) string { return lvPlural(n, "apskate", "apskates") },
 	equipBetter:      ": labāk nekā %d no %d līdzīgiem sludinājumiem",
 	equipClass:       " %s auto savam vecumam (par maz līdzīgu sludinājumu ar zināmu aprīkojumu, lai salīdzinātu)",
 	lineClass:        "Salīdzināts ar to, kas parasti ir %s auto šajā vecumā: par maz līdzīgu sludinājumu ar zināmu aprīkojumu, lai salīdzinātu.",
-	equipHas:         " Ir: %s.",
-	equipMissing:     " Nav: %s, lai gan %s auto šajā vecumā tas parasti ir.",
+	equipHas:         "Ir: %s.",
+	equipMissing:     "Nav: %s, lai gan %s auto šajā vecumā tas parasti ir.",
 	equipMissingJoin: ", ",
 	trimLine:         ": ir %d no %d papildu opcijām, kādas var būt %s.",
-	trimLacks:        " Nav: %s.",
-	trimUnticked:     " Pārdevējs nav atzīmējis: %s, lai gan tas ir katram, tāpēc saraksts var būt nepilnīgs.",
+	aTrim:            func(name string) string { return name },
+	trimLacks:        "Nav: %s.",
+	trimUnticked:     "Pārdevējs nav atzīmējis: %s, lai gan tas ir katram, tāpēc saraksts var būt nepilnīgs.",
+
+	mixedVersions: [...]string{"Atkarīgs no versijas", "Atkarīga no versijas"},
 
 	whyFairPrice:      "cena kā līdzīgiem sludinājumiem",
 	whySuspicious:     "%s lētāk par līdzīgiem; parasti tas nozīmē bojājumus, krāpšanu vai kļūdu",
@@ -207,7 +225,8 @@ var lvPhrases = &phrases{
 	whyInspectionSoon: "tehniskā apskate drīz beigsies",
 	whyDurable:        [...]string{"izturīgs dzinējs (%s)", "izturīga ātrumkārba (%s)"},
 	whyRisky:          [...]string{"riskants dzinējs (%s)", "riskanta ātrumkārba (%s)"},
-	whyDepends:        [...]string{"dzinējs atkarīgs no versijas", "ātrumkārba atkarīga no versijas"},
+	whyVersion:        [...]string{"dzinējs atkarīgs no versijas (%s)", "ātrumkārba atkarīga no versijas (%s)"},
+	whyUpkeep:         [...]string{"dzinējs atkarīgs no kopšanas", "ātrumkārba atkarīga no kopšanas"},
 	whyOftenFails:     "šādi auto bieži neiziet apskati",
 	whyRarelyFails:    "šādi auto reti neiziet apskati",
 	whyWellEquipped:   "labi aprīkots",
@@ -244,6 +263,21 @@ func (l Lang) kmRange(lo, hi float64) string {
 		s += "–" + h
 	}
 	return s + l.ph().thousand
+}
+
+func enPlural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// enArticle puts "a" or "an" before a car's name: "an Audi A4 B8".
+func enArticle(name string) string {
+	if name != "" && strings.Contains("AEIO", name[:1]) {
+		return "an " + name
+	}
+	return "a " + name
 }
 
 // lvPlural picks the Latvian form for n: one for 1, 21, 31… (not 11).

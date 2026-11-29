@@ -92,7 +92,11 @@ func TestLines(t *testing.T) {
 	for name, r := range cases {
 		for _, l := range Langs {
 			for _, ln := range LinesIn(r, l) {
-				for _, s := range slices.Concat([]string{ln.Label, ln.Subject, ln.Text}, ln.Has, ln.Lacks, ln.Unticked) {
+				texts := slices.Concat([]string{ln.Label, ln.Subject, ln.Text}, ln.Has, ln.Lacks, ln.Unticked)
+				for _, v := range ln.Versions {
+					texts = append(texts, v.Label, v.Name, v.Text)
+				}
+				for _, s := range texts {
 					if emoji.MatchString(s) && !strings.Contains(s, "360°") {
 						t.Errorf("%s (%s): emoji in %q", name, l, s)
 					}

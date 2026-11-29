@@ -1,11 +1,50 @@
 package ss
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	carrating "github.com/A1nar-S/advertisiment-monitoring/internal/deals"
 )
+
+// The deal codebooks name cars as ss.com does: a make or model it spells
+// otherwise ("Infiniti") would never match.
+func TestDealCodebookNames(t *testing.T) {
+	cb, err := CarsCodebook()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cars, err := carrating.CodebookCars()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cars) < 300 {
+		t.Fatalf("%d entries", len(cars))
+	}
+	for _, c := range cars {
+		var models []string
+		for _, name := range c.Makes {
+			if name == "*" {
+				continue
+			}
+			m, ok := cb.MakeByName(name)
+			if !ok {
+				t.Errorf("ss.com has no make %q", name)
+				continue
+			}
+			for _, o := range m.Models {
+				models = append(models, strings.ToLower(o.Name))
+			}
+		}
+		for _, p := range slices.Concat(c.Models, c.Except) {
+			if !slices.ContainsFunc(models, func(m string) bool { return strings.HasPrefix(m, strings.ToLower(p)) }) {
+				t.Errorf("ss.com has no model %q of %v", p, c.Makes)
+			}
+		}
+	}
+}
 
 // Every translated name must still be one of the codebook's (a codebook
 // refresh may rename options), and every translation a term deals knows.

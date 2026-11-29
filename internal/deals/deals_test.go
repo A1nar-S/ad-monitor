@@ -166,9 +166,10 @@ func TestCodebookLoads(t *testing.T) {
 }
 
 func TestCodebookIsEnglish(t *testing.T) {
+	bmw := Cars{Makes: []string{"BMW"}}
 	for _, s := range []Spec{
-		{Makes: []string{"BMW"}, Years: [2]int{2000, 2001}, Name: "x", Notes: "x", NotesLv: "x", Rating: RatingOK, Fuel: "gasoline"},
-		{Makes: []string{"BMW"}, Years: [2]int{2000, 2001}, Name: "x", Notes: "x", NotesLv: "x", Rating: RatingOK, Gearbox: "tiptronic"},
+		{Cars: bmw, Years: years{2000, 2001}, Name: "x", Notes: "x", NotesLv: "x", Rating: RatingOK, Fuel: "gasoline"},
+		{Cars: bmw, Years: years{2000, 2001}, Name: "x", Notes: "x", NotesLv: "x", Rating: RatingOK, Gearbox: "tiptronic"},
 	} {
 		if s.validate() == nil {
 			t.Errorf("%+v passed; the codebook takes this package's words only", s)
@@ -187,9 +188,23 @@ func TestRateEngine(t *testing.T) {
 		{"N47 to B47 switch", Car{Make: "Bmw", Model: "320", Fuel: Diesel, EngineL: 2.0, Year: 2015}, "2.0d N47 or B47", RatingMixed},
 		{"B47 years", Car{Make: "BMW", Model: "520", Fuel: Diesel, EngineL: 2.0, Year: 2017}, "2.0d B47", RatingGood},
 		{"M54 before N52", Car{Make: "BMW", Model: "330", Fuel: Petrol, EngineL: 3.0, Year: 2004}, "2.2/2.5/3.0 M54 6-cylinder", RatingGood},
-		{"N52 after M54", Car{Make: "BMW", Model: "330", Fuel: Petrol, EngineL: 3.0, Year: 2007}, "3.0 N52/N53/N54/N55", RatingMixed},
+		{"N52 after M54", Car{Make: "BMW", Model: "330", Fuel: Petrol, EngineL: 3.0, Year: 2006}, "2.5/3.0 M54/N52 6-cylinder", RatingGood},
+		{"N52 or N53", Car{Make: "BMW", Model: "330", Fuel: Petrol, EngineL: 3.0, Year: 2007}, "3.0 N52/N53/N54", RatingMixed},
+		{"no VR6 in a 911", Car{Make: "Porsche", Model: "911", Fuel: Petrol, EngineL: 3.6, Year: 2010}, "", ""},
+		{"a 335 of those years is the N54", Car{Make: "BMW", Model: "335", Fuel: Petrol, EngineL: 3.0, Year: 2007}, "3.0 N54 twin-turbo", RatingRisky},
 		{"model entry beats make entry", Car{Make: "Volkswagen", Model: "Touareg", Fuel: Diesel, EngineL: 2.5, Year: 2005}, "2.5 TDI 5-cylinder", RatingRisky},
 		{"make entry", Car{Make: "Volkswagen", Model: "Passat (B5)", Fuel: Diesel, EngineL: 2.5, Year: 2003}, "2.5 TDI V6", RatingRisky},
+		{"a van's 2.5 is no V6", Car{Make: "Volkswagen", Model: "T4", Fuel: Diesel, EngineL: 2.5, Year: 2001}, "2.5 TDI 5-cylinder (T4, LT)", RatingGood},
+		{"nor an unlisted van's", Car{Make: "Volkswagen", Model: "Crafter", Fuel: Diesel, EngineL: 2.5, Year: 2006}, "", ""},
+		{"the A4's 3.2 sits lengthways", Car{Make: "Audi", Model: "A4", Fuel: Petrol, EngineL: 3.2, Year: 2008}, "2.8/3.2 V6 FSI", RatingMixed},
+		{"the TT's is the VR6", Car{Make: "Audi", Model: "TT", Fuel: Petrol, EngineL: 3.2, Year: 2008}, "3.2/3.6 VR6", RatingMixed},
+		{"the Aygo's engine in a C1", Car{Make: "Citroen", Model: "C1", Fuel: Petrol, EngineL: 1.0, Year: 2015}, "1.0 (Toyota engine)", RatingGood},
+		{"not in a 208", Car{Make: "Peugeot", Model: "208", Fuel: Petrol, EngineL: 1.0, Year: 2015}, "1.0/1.2 PureTech", RatingRisky},
+		{"GM's 1.2 in the last Astra K", Car{Make: "Opel", Model: "Astra", Fuel: Petrol, EngineL: 1.2, Year: 2020}, "1.2 Turbo (GM 3-cylinder)", RatingOK},
+		{"Peugeot's in a Corsa", Car{Make: "Opel", Model: "Corsa", Fuel: Petrol, EngineL: 1.2, Year: 2020}, "1.2 PureTech (Peugeot engine)", RatingRisky},
+		{"and early in a Grandland", Car{Make: "Opel", Model: "Grandland X", Fuel: Petrol, EngineL: 1.2, Year: 2018}, "1.2 PureTech (Peugeot engine)", RatingRisky},
+		{"camshaft chain years", Car{Make: "Peugeot", Model: "308", Fuel: Diesel, EngineL: 1.5, Year: 2019}, "1.5 BlueHDi (DV5)", RatingRisky},
+		{"the 1.6 is not it", Car{Make: "Peugeot", Model: "308", Fuel: Diesel, EngineL: 1.6, Year: 2017}, "1.6 HDi/BlueHDi (later)", RatingOK},
 		{"hybrid needs no size", Car{Make: "Toyota", Model: "Prius", Fuel: Hybrid, Year: 2012}, "Toyota/Lexus hybrid", RatingGood},
 		{"electric of any make", Car{Make: "Tesla", Model: "Model 3", Fuel: Electric, Year: 2021}, "Electric", RatingOK},
 		{"size rounding", Car{Make: "Ford", Model: "Fiesta", Fuel: Petrol, EngineL: 1.25, Year: 2008}, "1.25/1.4 Zetec/Duratec", RatingGood},
@@ -221,6 +236,115 @@ func TestRateGearbox(t *testing.T) {
 	if n, ok := RateGearbox(golf); !ok || n.Rating != RatingRisky || !strings.Contains(n.Name, "DQ200") {
 		t.Errorf("1.4 automatic Golf = %+v %v, want the DQ200", n, ok)
 	}
+
+	for _, tt := range []struct {
+		name string
+		car  Car
+		want string // Note.Name; "" = no entry
+	}{
+		{"a Tiguan 1.4 has the wet one", Car{Make: "Volkswagen", Model: "Tiguan", Fuel: Petrol, EngineL: 1.4, Year: 2016}, "6-speed DSG (DQ250, wet clutch)"},
+		{"an Amarok has no DSG", Car{Make: "Volkswagen", Model: "Amarok", Fuel: Diesel, EngineL: 2.0, Year: 2014}, ""},
+		{"an A-Class has no 7G-Tronic", Car{Make: "Mercedes", Model: "A180", Fuel: Petrol, EngineL: 1.7, Year: 2008}, "Autotronic CVT"},
+		{"an E-Class has", Car{Make: "Mercedes", Model: "E220", Fuel: Diesel, EngineL: 2.1, Year: 2010}, "7G-Tronic / 9G-Tronic"},
+		{"a diesel Focus 2.0 has the wet one", Car{Make: "Ford", Model: "Focus", Fuel: Diesel, EngineL: 2.0, Year: 2012}, "PowerShift (wet dual-clutch)"},
+		{"an electric car has one gear", Car{Make: "Subaru", Model: "Solterra", Fuel: Electric, Year: 2023}, ""},
+	} {
+		tt.car.Gearbox = Automatic
+		if n, _ := RateGearbox(tt.car); n.Name != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, n.Name, tt.want)
+		}
+	}
+}
+
+// What is still made covers the model years to come too.
+func TestOpenYears(t *testing.T) {
+	next := Now().Year() + 2
+	for _, c := range []Car{
+		{Make: "Toyota", Model: "Corolla", Fuel: Petrol, EngineL: 1.8, Year: next},
+		{Make: "BMW", Model: "520", Fuel: Diesel, EngineL: 2.0, Year: next},
+	} {
+		if _, ok := RateEngine(c); !ok {
+			t.Errorf("%s %s of %d: no engine note", c.Make, c.Model, next)
+		}
+	}
+	book := mustBook(t)
+	if tr, ok := book.trimOf(Car{Make: "Volkswagen", Model: "Golf 8", Year: next}); !ok {
+		t.Errorf("Golf 8 of %d: %q, %v", next, tr.Name, ok)
+	}
+	for class := range book.Classes {
+		if len(book.expectedFor(class, next)) == 0 {
+			t.Errorf("nothing expected of a %s car of %d", class, next)
+		}
+	}
+}
+
+// Versions are for what differs: they say so in the line and the reason.
+func TestVersions(t *testing.T) {
+	n, _ := RateEngine(Car{Make: "BMW", Model: "320", Fuel: Diesel, EngineL: 2.0, Year: 2015})
+	want := "Depends on the version: 2.0d N47 or B47. Check the engine code (registration papers or a VIN decoder). " +
+		"Good: B47 (X3 and 5 Series from 2014, 1 and 3 Series from 2015). Much more reliable than the N47. " +
+		"Risky: N47. The timing chain at the back of the engine can fail; ask for proof it was done."
+	if got := n.text(En, partEngine); got != want {
+		t.Errorf("text = %q\nwant   %q", got, want)
+	}
+	cs := Ratings{Engine: &n}.Components()
+	if cs[0].Points != weightEngine*-0.25 || cs[0].Why != "engine depends on the version (good: B47; risky: N47)" {
+		t.Errorf("component = %+v", cs[0])
+	}
+	if got := (Ratings{Engine: &n}).ComponentsIn(Lv)[0].Why; got != "dzinējs atkarīgs no versijas (labs: B47; riskants: N47)" {
+		t.Errorf("in Latvian: %q", got)
+	}
+	ln := n.line("engine", En, partEngine)
+	if ln.Label != "Depends on the version" || ln.Tone != ToneMixed || len(ln.Versions) != 2 ||
+		ln.Versions[0] != (VersionLine{Tone: ToneGood, Label: "Good", Name: "B47 (X3 and 5 Series from 2014, 1 and 3 Series from 2015)", Text: "Much more reliable than the N47."}) {
+		t.Errorf("line = %+v", ln)
+	}
+	if strings.Contains(ln.Text, "Good:") {
+		t.Errorf("the versions are in the line's text too: %q", ln.Text)
+	}
+
+	// With none listed it depends on how it was kept.
+	upkeep, _ := RateEngine(Car{Make: "Lexus", Model: "IS", Fuel: Petrol, EngineL: 2.5, Year: 2008})
+	if got := upkeep.text(En, partEngine); !strings.HasPrefix(got, "Depends on upkeep: 2.5 V6 (4GR). ") {
+		t.Errorf("upkeep = %q", got)
+	}
+	if why := (Ratings{Engine: &upkeep}).Components()[0].Why; why != "engine depends on its upkeep" {
+		t.Errorf("upkeep reason = %q", why)
+	}
+
+	// A gearbox is feminine in Latvian.
+	g, _ := RateGearbox(Car{Make: "Volvo", Model: "V70", Fuel: Diesel, EngineL: 2.4, Year: 2010, Gearbox: Automatic})
+	if got := g.text(Lv, partGearbox); !strings.HasPrefix(got, "Atkarīga no versijas: ") || !strings.Contains(got, " Normāla: Aisin (") || !strings.Contains(got, " Riskanta: Powershift (") {
+		t.Errorf("gearbox in Latvian = %q", got)
+	}
+}
+
+func TestSpecValidate(t *testing.T) {
+	v := func(r Rating) Version { return Version{Name: "x", Rating: r, Notes: "x", NotesLv: "x"} }
+	spec := func(change func(*Spec)) Spec {
+		s := Spec{Cars: Cars{Makes: []string{"BMW"}}, Years: years{2000, 0}, Name: "x", Notes: "x", NotesLv: "x", Rating: RatingMixed}
+		change(&s)
+		return s
+	}
+	if err := spec(func(s *Spec) { s.Versions = []Version{v(RatingGood), v(RatingRisky)} }).validate(); err != nil {
+		t.Errorf("a valid one: %v", err)
+	}
+	for name, s := range map[string]Spec{
+		"no makes":               spec(func(s *Spec) { s.Makes = nil }),
+		"a blank model":          spec(func(s *Spec) { s.Models = []string{""} }),
+		"no years":               spec(func(s *Spec) { s.Years = years{} }),
+		"years backwards":        spec(func(s *Spec) { s.Years = years{2010, 2005} }),
+		"unknown rating":         spec(func(s *Spec) { s.Rating = "fine" }),
+		"no Latvian notes":       spec(func(s *Spec) { s.NotesLv = "" }),
+		"versions all the same":  spec(func(s *Spec) { s.Versions = []Version{v(RatingOK), v(RatingOK)} }),
+		"one version":            spec(func(s *Spec) { s.Versions = []Version{v(RatingOK)} }),
+		"a mixed version":        spec(func(s *Spec) { s.Versions = []Version{v(RatingOK), v(RatingMixed)} }),
+		"a version without text": spec(func(s *Spec) { s.Versions = []Version{v(RatingOK), {Name: "x", Rating: RatingRisky}} }),
+	} {
+		if s.validate() == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
 }
 
 // Two entries of equal specificity that both cover a car make the file's
@@ -243,16 +367,19 @@ func TestCodebookHasNoOverlaps(t *testing.T) {
 
 func sameCars(a, b Spec) bool {
 	anyOf := func(x, y []string) bool {
-		return len(x) == 0 || len(y) == 0 || overlaps(x, y, strings.EqualFold)
+		return len(x) == 0 || len(y) == 0 || overlaps(x, y, samePrefix)
 	}
 	makes := slicesHave(a.Makes, "*") || slicesHave(b.Makes, "*") || overlaps(a.Makes, b.Makes, strings.EqualFold)
 	return makes &&
 		(a.Fuel == "" || b.Fuel == "" || a.Fuel == b.Fuel) &&
 		a.Gearbox == b.Gearbox &&
-		(len(a.Litres) == 0 || len(b.Litres) == 0 || overlaps(a.Litres, b.Litres, func(x, y float64) bool { return x == y })) &&
-		a.Years[0] <= b.Years[1] && b.Years[0] <= a.Years[1] &&
+		(len(a.Litres) == 0 || len(b.Litres) == 0 || overlaps(a.Litres, b.Litres, sameSize)) &&
+		a.Years.overlap(b.Years) &&
 		anyOf(a.Models, b.Models)
 }
+
+// samePrefix: either of two model prefixes takes in the other's models.
+func samePrefix(a, b string) bool { return hasPrefixFold(a, b) || hasPrefixFold(b, a) }
 
 func overlaps[T any](a, b []T, eq func(T, T) bool) bool {
 	for _, x := range a {
@@ -295,6 +422,14 @@ func TestClassOf(t *testing.T) {
 		{"Mercedes", "G350", "luxury"},
 		{"Land Rover", "Range Rover Evoque", "premium"},
 		{"Land Rover", "Range Rover Sport", "luxury"},
+		{"Land Rover", "Range Rover Velar", "premium"},
+		{"Mercedes", "CL", "luxury"},
+		{"Mercedes", "CLK200", "premium"},
+		{"Mercedes", "GL350", "luxury"},
+		{"BMW", "732", "luxury"},
+		{"Infinity", "QX70", "premium"}, // as ss.com spells it
+		{"Chevrolet", "Aveo", "budget"},
+		{"Chevrolet", "Tahoe", "mainstream"},
 	} {
 		if got := book.classOf(Car{Make: tt.make, Model: tt.model}); got != tt.want {
 			t.Errorf("%s %s = %s, want %s", tt.make, tt.model, got, tt.want)
@@ -379,6 +514,11 @@ func TestRateTrim(t *testing.T) {
 		t.Errorf("unticked base = %q", r.Text())
 	}
 
+	r, _ = RateEquipment(Car{Make: "Audi", Model: "A4", Year: 2012, Equipment: []string{"climate control", "alloy wheels"}}, nil)
+	if !strings.Contains(r.Text(), "options an Audi A4 B8 could have") {
+		t.Errorf("article = %q", r.Text())
+	}
+
 	for _, tt := range []struct {
 		make, model string
 		year        int
@@ -389,6 +529,12 @@ func TestRateTrim(t *testing.T) {
 		{"Land Rover", "Discovery Sport", 2016, "Land Rover Discovery Sport"},
 		{"Land Rover", "Discovery", 2016, "Land Rover Discovery 4"},
 		{"Mercedes", "GLE 350", 2017, "Mercedes ML/GLE W166"},
+		{"Mazda", "CX-3", 2020, "Mazda CX-3"},
+		{"Mazda", "CX-30", 2020, ""},
+		{"Toyota", "Corolla Wagon", 2005, "Toyota Corolla (2002–2006)"},
+		{"Toyota", "Corolla Verso", 2005, ""},
+		{"Toyota", "Corolla Cross", 2023, ""},
+		{"Audi", "Q5", 2025, ""}, // the next generation
 	} {
 		if tr, _ := mustBook(t).trimOf(Car{Make: tt.make, Model: tt.model, Year: tt.year}); tr.Name != tt.want {
 			t.Errorf("%s %s %d = %q, want %q", tt.make, tt.model, tt.year, tr.Name, tt.want)
@@ -414,10 +560,50 @@ func TestTrimsHaveNoOverlaps(t *testing.T) {
 	ms := mustBook(t).Models
 	for i, a := range ms {
 		for _, b := range ms[i+1:] {
-			if overlaps(a.Makes, b.Makes, strings.EqualFold) && overlaps(a.Models, b.Models, strings.EqualFold) &&
-				a.Years[0] <= b.Years[1] && b.Years[0] <= a.Years[1] {
+			if overlaps(a.Makes, b.Makes, strings.EqualFold) && overlaps(a.Models, b.Models, strings.EqualFold) && a.Years.overlap(b.Years) {
 				t.Errorf("%q %v and %q %v cover the same cars", a.Name, a.Years, b.Name, b.Years)
 			}
+		}
+	}
+}
+
+// A model has one class and a class one list a year, for the same reason.
+func TestClassesHaveNoOverlaps(t *testing.T) {
+	book := mustBook(t)
+	for i, a := range book.Cars {
+		for _, b := range book.Cars[i+1:] {
+			if overlaps(a.Makes, b.Makes, strings.EqualFold) &&
+				(len(a.Models) == 0 && len(b.Models) == 0 || overlaps(a.Models, b.Models, strings.EqualFold)) {
+				t.Errorf("%v %v (%s) and %v %v (%s) cover the same cars", a.Makes, a.Models, a.Class, b.Makes, b.Models, b.Class)
+			}
+		}
+	}
+	for i, a := range book.Expected {
+		for _, b := range book.Expected[i+1:] {
+			if a.Class == b.Class && a.Years.overlap(b.Years) {
+				t.Errorf("%s: %v and %v overlap", a.Class, a.Years, b.Years)
+			}
+		}
+	}
+}
+
+func TestTrimValidate(t *testing.T) {
+	trimOf := func(base, top []string) trim {
+		return trim{Name: "x", Cars: Cars{Makes: []string{"VW"}, Models: []string{"Golf"}}, Years: years{2000, 0}, Base: base, Top: top}
+	}
+	if err := trimOf([]string{"adaptive cruise control"}, []string{"adaptive cruise control", "4x4"}).validate(); err != nil {
+		t.Errorf("a valid one: %v", err)
+	}
+	acc := []string{"adaptive cruise control"}
+	for name, tr := range map[string]trim{
+		"an option the base covers": trimOf(acc, []string{"adaptive cruise control", "cruise control"}),
+		"unknown feature":           trimOf(nil, []string{"heated seats"}),
+		"a feature twice":           trimOf(nil, []string{"4x4", "4x4"}),
+		"base not in top":           trimOf(acc, []string{"4x4"}),
+		"no options":                trimOf(acc, acc),
+	} {
+		if tr.validate() == nil {
+			t.Errorf("%s passed", name)
 		}
 	}
 }

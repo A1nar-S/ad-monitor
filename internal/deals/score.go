@@ -94,24 +94,23 @@ func (r Ratings) ComponentsIn(l Lang) []Component {
 	if r.Mileage != nil {
 		wear = clamp(r.Mileage.Km/wearKm, 0.5, 1.5)
 	}
-	// what: 0 for the engine, 1 for the gearbox.
-	part := func(key string, n *Note, w float64, what int, worn float64) {
+	addNote := func(key string, n *Note, w float64, p part, worn float64) {
 		if n == nil {
 			return
 		}
 		switch n.Rating {
 		case RatingGood:
-			add(key, w, 1, fmt.Sprintf(ph.whyDurable[what], n.NameIn(l)))
+			add(key, w, 1, fmt.Sprintf(ph.whyDurable[p], n.NameIn(l)))
 		case RatingRisky:
-			add(key, w, -worn, fmt.Sprintf(ph.whyRisky[what], n.NameIn(l)))
+			add(key, w, -worn, fmt.Sprintf(ph.whyRisky[p], n.NameIn(l)))
 		case RatingMixed:
-			add(key, w, -0.25, ph.whyDepends[what])
+			add(key, w, -0.25, n.whyMixed(l, p))
 		default:
 			add(key, w, 0, "")
 		}
 	}
-	part("engine", r.Engine, weightEngine, 0, wear)
-	part("gearbox", r.Gearbox, weightGearbox, 1, 1)
+	addNote("engine", r.Engine, weightEngine, partEngine, wear)
+	addNote("gearbox", r.Gearbox, weightGearbox, partGearbox, 1)
 	if m := r.Reliability; m != nil {
 		why := ""
 		switch m.level() {

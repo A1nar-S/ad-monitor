@@ -1,7 +1,6 @@
 package deals
 
 import (
-	"cmp"
 	"fmt"
 	"strings"
 	"unicode"
@@ -15,7 +14,7 @@ const (
 	ToneGreat   Tone = "great"
 	ToneGood    Tone = "good"
 	ToneNeutral Tone = "neutral"
-	ToneMixed   Tone = "mixed" // depends on the version
+	ToneMixed   Tone = "mixed" // it depends
 	ToneBad     Tone = "bad"
 	ToneAwful   Tone = "awful"
 	ToneWarn    Tone = "warn" // too cheap to trust
@@ -44,6 +43,16 @@ type Line struct {
 	// Unticked: equipment every one has that the seller did not tick, so
 	// the list may be incomplete.
 	Unticked []string `json:"unticked,omitempty"`
+	// Versions: those the engine or gearbox may be, where they differ.
+	Versions []VersionLine `json:"versions,omitempty"`
+}
+
+// VersionLine is one version of an engine or gearbox, in parts.
+type VersionLine struct {
+	Tone  Tone   `json:"tone"`
+	Label string `json:"label"` // "Risky"
+	Name  string `json:"name"`  // and how to tell it: "N54 (two turbos)"
+	Text  string `json:"text"`
 }
 
 // split cuts an alert line into its label and the rest, at the first ": ".
@@ -64,6 +73,15 @@ func capitalise(s string) string {
 	return string(unicode.ToUpper(r)) + s[n:]
 }
 
+// uncapitalise undoes capitalise, for a label inside a sentence; "OK" stays.
+func uncapitalise(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	if n == 0 || s == strings.ToUpper(s) {
+		return s
+	}
+	return string(unicode.ToLower(r)) + s[n:]
+}
+
 // LinesIn are the verdict lines of r in l, in the order of FieldsIn after
 // its overall line.
 func LinesIn(r Ratings, l Lang) []Line {
@@ -78,10 +96,10 @@ func LinesIn(r Ratings, l Lang) []Line {
 		out = append(out, split("inspection", r.Inspection.tone(), r.Inspection.TextIn(l)))
 	}
 	if r.Engine != nil {
-		out = append(out, r.Engine.line("engine", l))
+		out = append(out, r.Engine.line("engine", l, partEngine))
 	}
 	if r.Gearbox != nil {
-		out = append(out, r.Gearbox.line("gearbox", l))
+		out = append(out, r.Gearbox.line("gearbox", l, partGearbox))
 	}
 	if r.Reliability != nil {
 		out = append(out, split("reliability", reliabilityTones[r.Reliability.level()], r.Reliability.TextIn(l)))
@@ -92,13 +110,14 @@ func LinesIn(r Ratings, l Lang) []Line {
 	return out
 }
 
-func (n Note) line(key string, l Lang) Line {
-	label := l.ph().rating[n.Rating]
-	notes := n.Notes
-	if l == Lv {
-		notes = cmp.Or(n.NotesLv, n.Notes)
+func (n Note) line(key string, l Lang, p part) Line {
+	ln := Line{Key: key, Tone: ratingTones[n.Rating], Label: n.label(l, p), Subject: n.NameIn(l), Text: n.notesIn(l)}
+	for _, v := range n.Versions {
+		ln.Versions = append(ln.Versions, VersionLine{
+			Tone: ratingTones[v.Rating], Label: l.ph().rating[v.Rating][p], Name: v.nameIn(l), Text: v.notesIn(l),
+		})
 	}
-	return Line{Key: key, Tone: ratingTones[n.Rating], Label: label, Subject: n.NameIn(l), Text: notes}
+	return ln
 }
 
 func (r EquipmentRating) line(l Lang) Line {

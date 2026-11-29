@@ -3,11 +3,12 @@ package deals
 import (
 	"cmp"
 	_ "embed"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/A1nar-S/advertisiment-monitoring/internal/platform/textutil"
 )
 
 // feature is a piece of equipment that makes a car nicer to own, with how
@@ -105,6 +106,7 @@ const minEquipmentPeers = 5
 var equipmentJSON []byte
 
 type equipmentBook struct {
+	About    string             `json:"about"`
 	Classes  map[string]float64 `json:"classes"` // how much more than usual a class comes with
 	Cars     []carClass         `json:"cars"`
 	Expected []expected         `json:"expected"`
@@ -113,14 +115,14 @@ type equipmentBook struct {
 
 // trim is one model generation's range of equipment: what every one has
 // (Base) and everything offered on the best-specced ones (Top, Base
-// included).
+// included). What a Base feature covers (cruise control under adaptive
+// cruise control) goes without saying and is in neither.
 type trim struct {
-	Name   string   `json:"name"`
-	Makes  []string `json:"makes"`
-	Models []string `json:"models"` // prefixes, as in the reliability codebook
-	Years  [2]int   `json:"years"`
-	Base   []string `json:"base"`
-	Top    []string `json:"top"`
+	Name string `json:"name"`
+	Cars
+	Years years    `json:"years"`
+	Base  []string `json:"base"`
+	Top   []string `json:"top"`
 }
 
 // options are what a generation's better trims add over its base.
@@ -135,100 +137,113 @@ func (t trim) options() []string {
 }
 
 type carClass struct {
-	Makes  []string `json:"makes"`
-	Models []string `json:"models,omitempty"` // prefixes, as in the reliability codebook
-	Class  string   `json:"class"`
+	Cars
+	Class string `json:"class"`
 }
 
 type expected struct {
 	Class    string   `json:"class"`
-	Years    [2]int   `json:"years"`
+	Years    years    `json:"years"`
 	Features []string `json:"features"`
 }
 
 const defaultClass = "mainstream"
 
-var loadEquipmentBook = sync.OnceValues(func() (*equipmentBook, error) {
+var loadEquipmentBook = sync.OnceValues(func() (*equipmentBook, error) { return newEquipmentBook(equipmentJSON) })
+
+func newEquipmentBook(raw []byte) (*equipmentBook, error) {
 	var b equipmentBook
-	if err := json.Unmarshal(equipmentJSON, &b); err != nil {
+	if err := decodeBook(raw, &b); err != nil {
 		return nil, fmt.Errorf("equipment codebook: %w", err)
 	}
 	if _, ok := b.Classes[defaultClass]; !ok {
 		return nil, fmt.Errorf("equipment codebook: no %q class", defaultClass)
 	}
 	for _, c := range b.Cars {
-		if _, ok := b.Classes[c.Class]; !ok || len(c.Makes) == 0 {
-			return nil, fmt.Errorf("equipment codebook: %v: unknown class %q or no makes", c.Makes, c.Class)
+		if err := c.validate(); err != nil {
+			return nil, fmt.Errorf("equipment codebook: %v %v: %w", c.Makes, c.Models, err)
+		}
+		if _, ok := b.Classes[c.Class]; !ok {
+			return nil, fmt.Errorf("equipment codebook: %v: unknown class %q", c.Makes, c.Class)
 		}
 	}
 	for _, e := range b.Expected {
-		if _, ok := b.Classes[e.Class]; !ok || e.Years[0] == 0 || e.Years[0] > e.Years[1] {
+		if _, ok := b.Classes[e.Class]; !ok || !e.Years.valid() {
 			return nil, fmt.Errorf("equipment codebook: expected %q %v: unknown class or bad years", e.Class, e.Years)
 		}
-		for _, f := range e.Features {
-			if _, ok := features[f]; !ok {
-				return nil, fmt.Errorf("equipment codebook: unknown feature %q", f)
-			}
+		if err := validFeatures(e.Features); err != nil {
+			return nil, fmt.Errorf("equipment codebook: expected %q %v: %w", e.Class, e.Years, err)
 		}
 	}
 	for _, t := range b.Models {
-		if t.Name == "" || len(t.Makes) == 0 || len(t.Models) == 0 || t.Years[0] == 0 || t.Years[0] > t.Years[1] {
-			return nil, fmt.Errorf("equipment codebook: model %q: needs a name, makes, models and years", t.Name)
-		}
-		for _, f := range slices.Concat(t.Base, t.Top) {
-			if _, ok := features[f]; !ok {
-				return nil, fmt.Errorf("equipment codebook: model %q: unknown feature %q", t.Name, f)
-			}
-		}
-		for _, f := range t.Base {
-			if !slices.Contains(t.Top, f) {
-				return nil, fmt.Errorf("equipment codebook: model %q: base %q missing from top", t.Name, f)
-			}
-		}
-		if len(t.options()) == 0 {
-			return nil, fmt.Errorf("equipment codebook: model %q: top adds nothing to base", t.Name)
+		if err := t.validate(); err != nil {
+			return nil, fmt.Errorf("equipment codebook: model %q: %w", t.Name, err)
 		}
 	}
 	return &b, nil
-})
+}
+
+// validFeatures checks a list of features: known ones, each once.
+func validFeatures(names []string) error {
+	seen := map[string]bool{}
+	for _, f := range names {
+		if _, ok := features[f]; !ok {
+			return fmt.Errorf("unknown feature %q", f)
+		}
+		if seen[f] {
+			return fmt.Errorf("feature %q twice", f)
+		}
+		seen[f] = true
+	}
+	return nil
+}
+
+func (t trim) validate() error {
+	if err := t.Cars.validate(); err != nil {
+		return err
+	}
+	if t.Name == "" || len(t.Models) == 0 || !t.Years.valid() {
+		return fmt.Errorf("needs a name, models and years")
+	}
+	for _, list := range [][]string{t.Base, t.Top} {
+		if err := validFeatures(list); err != nil {
+			return err
+		}
+	}
+	for _, f := range t.Base {
+		if !slices.Contains(t.Top, f) {
+			return fmt.Errorf("base %q missing from top", f)
+		}
+		// Every car has what its base covers: no option, nothing to tick.
+		if c := features[f].covers; c != "" && slices.Contains(t.Top, c) {
+			return fmt.Errorf("%q is listed, but base %q covers it", c, f)
+		}
+	}
+	if len(t.options()) == 0 {
+		return fmt.Errorf("top adds nothing to base")
+	}
+	return nil
+}
 
 // trimOf finds c's model generation, if the codebook has it. The longest
 // matching model name wins: a "Discovery Sport" is no "Discovery".
 func (b *equipmentBook) trimOf(c Car) (trim, bool) {
-	model := strings.ToLower(c.Model)
 	var best trim
 	longest := 0
 	for _, t := range b.Models {
-		if c.Year < t.Years[0] || c.Year > t.Years[1] ||
-			!slices.ContainsFunc(t.Makes, func(m string) bool { return strings.EqualFold(m, c.Make) }) {
-			continue
-		}
-		for _, m := range t.Models {
-			if strings.HasPrefix(model, strings.ToLower(m)) && len(m) > longest {
-				best, longest = t, len(m)
-			}
+		if n, ok := t.cover(c); ok && t.Years.has(c.Year) && n > longest {
+			best, longest = t, n
 		}
 	}
 	return best, longest > 0
 }
 
-// classOf is c's class: the most specific entry naming its make (and model).
+// classOf is c's class: the entry naming its make and the most of its model.
 func (b *equipmentBook) classOf(c Car) string {
-	class, best := defaultClass, -1
-	model := strings.ToLower(c.Model)
+	class, longest := defaultClass, -1
 	for _, e := range b.Cars {
-		if !slices.ContainsFunc(e.Makes, func(m string) bool { return strings.EqualFold(m, c.Make) }) {
-			continue
-		}
-		score := 0
-		if len(e.Models) > 0 {
-			if !slices.ContainsFunc(e.Models, func(m string) bool { return strings.HasPrefix(model, strings.ToLower(m)) }) {
-				continue
-			}
-			score = 1
-		}
-		if score > best {
-			class, best = e.Class, score
+		if n, ok := e.cover(c); ok && n > longest {
+			class, longest = e.Class, n
 		}
 	}
 	return class
@@ -237,7 +252,7 @@ func (b *equipmentBook) classOf(c Car) string {
 // expectedFor lists what a car of class from year usually has.
 func (b *equipmentBook) expectedFor(class string, year int) []string {
 	for _, e := range b.Expected {
-		if e.Class == class && year >= e.Years[0] && year <= e.Years[1] {
+		if e.Class == class && e.Years.has(year) {
 			return e.Features
 		}
 	}
@@ -255,8 +270,8 @@ type EquipmentRating struct {
 
 	// Judged by trims.
 	Trim       string   // e.g. "Volkswagen Golf 7"; "" = not judged by trims
-	OptionsHad int      // of its generation's options over the base car
-	Options    int      //
+	OptionsHad int      // how many of its generation's Options it has
+	Options    int      // what its generation's better trims add over the base car
 	Unticked   []string // base equipment the seller did not tick: the list may be incomplete
 
 	// Judged against similar ads.
@@ -406,43 +421,40 @@ func notable(eq equipment) []string {
 // which premium cars of its age usually have."
 func (r EquipmentRating) Text() string { return r.TextIn(En) }
 
-// TextIn is the equipment line in l.
+// TextIn is the equipment line in l. Judged by trims it is e.g. "Near top
+// trim: has 11 of the 17 options a Volkswagen Golf 7 could have. Has ...
+// Lacks panoramic roof, 4x4."
 func (r EquipmentRating) TextIn(l Lang) string {
-	if r.Trim != "" {
-		return r.trimText(l)
-	}
-	p := l.ph()
-	s := p.level[r.Level]
-	if r.Of > 0 {
-		s += fmtBetter(p, r)
-	} else {
-		s += fmtClass(l, r)
-	}
-	s += "."
-	if len(r.Has) > 0 {
-		s += fmt.Sprintf(p.equipHas, l.features(r.Has, ", "))
-	}
-	if len(r.Missing) > 0 {
-		s += fmt.Sprintf(p.equipMissing, l.features(r.Missing, p.equipMissingJoin), l.class(r.Class))
-	}
-	return s
+	verdict, has, lacks, unticked := r.sentences(l)
+	return strings.Join(textutil.NonEmpty(verdict, has, lacks, unticked), " ")
 }
 
-// trimText is e.g. "Near top trim: has 11 of the 17 options a Volkswagen
-// Golf 7 could have. Has ... Lacks panoramic roof, 4x4."
-func (r EquipmentRating) trimText(l Lang) string {
+// sentences are TextIn's, "" for those with nothing to say: the verdict,
+// what it has, what it lacks, and what the seller may have left unticked.
+func (r EquipmentRating) sentences(l Lang) (verdict, has, lacks, unticked string) {
 	p := l.ph()
-	s := p.trim[r.Level] + fmtTrim(p, r)
-	if len(r.Has) > 0 {
-		s += fmt.Sprintf(p.equipHas, l.features(r.Has, ", "))
+	switch {
+	case r.Trim != "":
+		verdict = p.trim[r.Level] + fmtTrim(p, r)
+	case r.Of > 0:
+		verdict = p.level[r.Level] + fmtBetter(p, r) + "."
+	default:
+		verdict = p.level[r.Level] + fmtClass(l, r) + "."
 	}
-	if len(r.Missing) > 0 {
-		s += fmt.Sprintf(p.trimLacks, l.features(r.Missing, ", "))
+	if len(r.Has) > 0 {
+		has = fmt.Sprintf(p.equipHas, l.features(r.Has, ", "))
+	}
+	switch {
+	case len(r.Missing) == 0:
+	case r.Trim != "":
+		lacks = fmt.Sprintf(p.trimLacks, l.features(r.Missing, ", "))
+	default:
+		lacks = fmt.Sprintf(p.equipMissing, l.features(r.Missing, p.equipMissingJoin), l.class(r.Class))
 	}
 	if len(r.Unticked) > 0 {
-		s += fmt.Sprintf(p.trimUnticked, l.features(r.Unticked, ", "))
+		unticked = fmt.Sprintf(p.trimUnticked, l.features(r.Unticked, ", "))
 	}
-	return s
+	return verdict, has, lacks, unticked
 }
 
 // fmtBetter is ": better than 7 of 9 similar ads".
@@ -458,7 +470,7 @@ func fmtClass(l Lang, r EquipmentRating) string {
 // fmtTrim is ": has 11 of the 17 options a Volkswagen Golf 7 could have.",
 // the trim line after its label.
 func fmtTrim(p *phrases, r EquipmentRating) string {
-	return fmt.Sprintf(p.trimLine, r.OptionsHad, r.Options, r.Trim)
+	return fmt.Sprintf(p.trimLine, r.OptionsHad, r.Options, p.aTrim(r.Trim))
 }
 
 // class names a car class in l.
