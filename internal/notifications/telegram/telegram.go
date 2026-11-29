@@ -9,7 +9,7 @@ import (
 	"html"
 	"net/http"
 	"strings"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/notifications"
@@ -19,7 +19,8 @@ import (
 // Kind is the channel kind Telegram chats have.
 const Kind = "telegram"
 
-// Telegram's limits, in characters of visible text.
+// Telegram's limits on visible text, counted as it counts offsets, in UTF-16
+// units: most emojis are two.
 const (
 	maxCaption = 1024
 	maxText    = 4096
@@ -59,7 +60,8 @@ func classify(err error) error {
 }
 
 // listingHTML renders a listing in lang in at most limit visible
-// characters, leaving out the source's facts that don't fit.
+// characters. Of a fact that doesn't fit, the last lines are left out; if
+// its first doesn't fit either, all of it.
 func listingHTML(l events.ListingDiscovered, lang string, limit int) string {
 	w := notifications.WordsIn(lang)
 	var c caption
@@ -89,11 +91,13 @@ func listingHTML(l events.ListingDiscovered, lang string, limit int) string {
 	}
 	for _, f := range l.Fields {
 		name := f.NameIn(lang)
-		t := name + ": " + f.Value
-		if c.n+1+utf8.RuneCountInString(t)+1+tail.n > limit {
-			continue
+		for value, more := f.Value, true; more; value, more = cutLastLine(value) {
+			t := name + ": " + value
+			if c.n+1+length(t)+1+tail.n <= limit {
+				c.line("<b>"+html.EscapeString(name)+"</b>: "+html.EscapeString(value), t)
+				break
+			}
 		}
-		c.line("<b>"+html.EscapeString(name)+"</b>: "+html.EscapeString(f.Value), t)
 	}
 	if c.n+1+tail.n > limit {
 		return c.html.String()
@@ -113,7 +117,25 @@ func (c *caption) line(h, visible string) {
 		c.n++
 	}
 	c.html.WriteString(h)
-	c.n += utf8.RuneCountInString(visible)
+	c.n += length(visible)
+}
+
+// length is how long Telegram finds s.
+func length(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// cutLastLine is s without its last line; ok is false when it has only one.
+func cutLastLine(s string) (rest string, ok bool) {
+	i := strings.LastIndexByte(s, '\n')
+	if i < 0 {
+		return "", false
+	}
+	return s[:i], true
 }
 
 func truncate(s string, n int) string {

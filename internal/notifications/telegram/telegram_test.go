@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/notifications"
@@ -39,8 +39,20 @@ func TestListingHTML(t *testing.T) {
 	got = listingHTML(long, "en", maxCaption)
 	visible := strings.NewReplacer("<b>", "", "</b>", "", "&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(got)
 	visible = visible[:strings.Index(visible, "<a href")] + "📎 View on ss.com\nID: abc"
-	if n := utf8.RuneCountInString(visible); n > maxCaption || !strings.Contains(got, "View on ss.com") {
+	if n := len(utf16.Encode([]rune(visible))); n > maxCaption || !strings.Contains(got, "View on ss.com") {
 		t.Errorf("caption of %d characters:\n%s", n, got)
+	}
+
+	// Of a fact in lines, as many as fit; a later one that fits is kept.
+	lines := ad
+	lines.Fields = []events.Field{
+		{Name: "Engine", Value: "❓ It depends.\n👍 " + strings.Repeat("a", 400) + "\n👎 " + strings.Repeat("b", 600)},
+		{Name: "Long", Value: strings.Repeat("c", 900)},
+		{Name: "Price", Value: "👍 Fine"},
+	}
+	got = listingHTML(lines, "en", maxCaption)
+	if !strings.Contains(got, "It depends.\n👍 aaa") || strings.Contains(got, "bbb") || strings.Contains(got, "ccc") || !strings.Contains(got, "<b>Price</b>: 👍 Fine") {
+		t.Errorf("cut to lines:\n%s", got)
 	}
 
 	lv := ad
@@ -48,6 +60,15 @@ func TestListingHTML(t *testing.T) {
 	if got := listingHTML(lv, "lv", maxCaption); !strings.HasPrefix(got, "<b>🆕 Jauns sludinājums</b>") ||
 		!strings.Contains(got, "<b>🚗 Auto</b>: Skoda Octavia") || !strings.Contains(got, "📎 Skatīt vietnē ss.com") {
 		t.Errorf("latvian:\n%s", got)
+	}
+}
+
+// Telegram counts an emoji as the two UTF-16 units it takes.
+func TestLength(t *testing.T) {
+	for s, want := range map[string]int{"": 0, "ab": 2, "ķē": 2, "👍": 2, "⚙️": 2, "🏷️ x": 5, "\xff": 1} {
+		if got := length(s); got != want {
+			t.Errorf("length(%q) = %d, want %d", s, got, want)
+		}
 	}
 }
 

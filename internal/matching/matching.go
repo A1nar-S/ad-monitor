@@ -234,7 +234,7 @@ func (s *Service) match(ctx context.Context, l events.ListingDiscovered, last bo
 			fs = append(fs, uncheckedField(lang, unchecked))
 		}
 		if rated {
-			fs = append(fs, deals.FieldsIn(ratings, deals.Lang(lang))...)
+			fs = append(fs, deals.AlertFieldsIn(ratings, deals.Lang(lang))...)
 		}
 		added[lang] = fs
 		return fs

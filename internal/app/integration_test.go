@@ -552,8 +552,8 @@ func TestCarsPipeline(t *testing.T) {
 	for _, f := range discord.listings()[0].fields {
 		verdicts[f.Name] = f.Value
 	}
-	if !strings.HasPrefix(verdicts["Engine verdict"], "OK: 1.5/1.6 TDCi/HDi (later)") ||
-		verdicts["Equipment verdict"] == "" || verdicts["Overall"] == "" || verdicts["Price verdict"] != "" {
+	if !strings.HasPrefix(verdicts["⚙️ Engine verdict"], "😐 OK: 1.6 HDi/BlueHDi (later)") ||
+		verdicts["🧰 Equipment verdict"] == "" || verdicts["⭐ Overall"] == "" || verdicts["🏷️ Price verdict"] != "" {
 		t.Errorf("peugeot verdicts = %q, want engine, equipment and overall, no price", verdicts)
 	}
 	// What the matcher read on the ad page reaches ingest, the listings'
