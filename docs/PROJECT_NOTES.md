@@ -153,9 +153,10 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   km costs a new car more), technical inspection 2 (ad page: none or expired −1, < 3 months left −0.25, valid 0),
   engine 2 (risky × wear `km/200k`), gearbox 1.5, model reliability 1.5, equipment 1.5. Good ≥ 4, bad ≤ −2,
   shown as `50 + 50·tanh(S/10)` (0–100). Alerts and the gem finder share it. Texts come in `deals.Langs` (`lang.go`:
-  English, the alerts'; Latvian for the gem finder, stored per gem in `gems.translations` and picked by `?lang=`;
-  codebook entries need `notes_lv`). No emojis: the gem finder gets each verdict in parts (`deals.LinesIn`:
-  tone, label, subject, text, has/lacks lists) and draws its own icons and colours. The vocabulary is English; sources translate via
+  English and Latvian, stored per gem in `gems.translations` and picked by `?lang=`;
+  codebook entries need `notes_lv`). Alerts get emojis (`deals.AlertFieldsIn`); the gem finder gets each verdict in parts, without
+  (`deals.LinesIn`), and draws its own. A `mixed` entry lists its `versions`, each with its own rating; with none, it depends on
+  upkeep. The vocabulary is English; sources translate via
   `CarAds.CarTerm` (ss.com: `scraping/ss/cars.go`).
   Car alerts read the ad page if no filter did already (one request; a failed read is tolerated).
 - **Model reliability** (`deals/failrate.go`): how often the model fails inspection at the first attempt (±1 year, same
