@@ -7,6 +7,8 @@ package gemsdb
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const claimScan = `-- name: ClaimScan :one
@@ -68,11 +70,12 @@ WHERE source = $1 AND category = $2
   AND ($4::float8 = 0 OR price_value >= $4::float8)
   AND ($5::float8 = 0 OR price_value <= $5::float8)
   AND (NOT $6::boolean OR detailed)
+  AND search_text LIKE ALL($7::text[])
   AND NOT EXISTS (
-      SELECT 1 FROM jsonb_each($7::jsonb) c
+      SELECT 1 FROM jsonb_each($8::jsonb) c
       WHERE NOT COALESCE(c.value ? (attrs->>c.key), FALSE))
   AND NOT EXISTS (
-      SELECT 1 FROM jsonb_each($8::jsonb) r
+      SELECT 1 FROM jsonb_each($9::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) < (r.value->>0)::float8
          OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
 `
@@ -84,6 +87,7 @@ type CountGemsParams struct {
 	MinPrice     float64
 	MaxPrice     float64
 	DetailedOnly bool
+	Words        []string
 	Choices      []byte
 	Ranges       []byte
 }
@@ -96,6 +100,7 @@ func (q *Queries) CountGems(ctx context.Context, arg CountGemsParams) (int64, er
 		arg.MinPrice,
 		arg.MaxPrice,
 		arg.DetailedOnly,
+		arg.Words,
 		arg.Choices,
 		arg.Ranges,
 	)
@@ -177,11 +182,12 @@ WHERE source = $1 AND category = $2
   AND ($3::float8 = 0 OR price_value >= $3::float8)
   AND ($4::float8 = 0 OR price_value <= $4::float8)
   AND (NOT $5::boolean OR detailed)
+  AND search_text LIKE ALL($6::text[])
   AND NOT EXISTS (
-      SELECT 1 FROM jsonb_each($6::jsonb) c
+      SELECT 1 FROM jsonb_each($7::jsonb) c
       WHERE NOT COALESCE(c.value ? (attrs->>c.key), FALSE))
   AND NOT EXISTS (
-      SELECT 1 FROM jsonb_each($7::jsonb) r
+      SELECT 1 FROM jsonb_each($8::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) < (r.value->>0)::float8
          OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
 GROUP BY buy
@@ -194,6 +200,7 @@ type GemBuyCountsParams struct {
 	MinPrice     float64
 	MaxPrice     float64
 	DetailedOnly bool
+	Words        []string
 	Choices      []byte
 	Ranges       []byte
 }
@@ -212,6 +219,7 @@ func (q *Queries) GemBuyCounts(ctx context.Context, arg GemBuyCountsParams) ([]G
 		arg.MinPrice,
 		arg.MaxPrice,
 		arg.DetailedOnly,
+		arg.Words,
 		arg.Choices,
 		arg.Ranges,
 	)
@@ -243,11 +251,12 @@ WHERE g.source = $2 AND g.category = $3 AND g.attrs->>f.key <> ''
   AND ($5::float8 = 0 OR g.price_value >= $5::float8)
   AND ($6::float8 = 0 OR g.price_value <= $6::float8)
   AND (NOT $7::boolean OR g.detailed)
+  AND g.search_text LIKE ALL($8::text[])
   AND NOT EXISTS (
-      SELECT 1 FROM jsonb_each($8::jsonb) c
+      SELECT 1 FROM jsonb_each($9::jsonb) c
       WHERE NOT (f.value->'skip') ? c.key AND NOT COALESCE(c.value ? (g.attrs->>c.key), FALSE))
   AND NOT EXISTS (
-      SELECT 1 FROM jsonb_each($9::jsonb) r
+      SELECT 1 FROM jsonb_each($10::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((g.attrs->>r.key)::float8, 0) < (r.value->>0)::float8
          OR (r.value->>1)::float8 > 0 AND COALESCE((g.attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
 GROUP BY 1, 2, 3
@@ -262,6 +271,7 @@ type GemFacetsParams struct {
 	MinPrice     float64
 	MaxPrice     float64
 	DetailedOnly bool
+	Words        []string
 	Choices      []byte
 	Ranges       []byte
 }
@@ -288,6 +298,7 @@ func (q *Queries) GemFacets(ctx context.Context, arg GemFacetsParams) ([]GemFace
 		arg.MinPrice,
 		arg.MaxPrice,
 		arg.DetailedOnly,
+		arg.Words,
 		arg.Choices,
 		arg.Ranges,
 	)
@@ -316,9 +327,11 @@ func (q *Queries) GemFacets(ctx context.Context, arg GemFacetsParams) ([]GemFace
 
 const insertGem = `-- name: InsertGem :exec
 INSERT INTO gems (source, category, external_id, scan_id, title, url, image_url, price, price_value, buy, score,
-                  display_score, price_diff, heading, overall, fields, components, detailed, attrs, lines, translations)
+                  display_score, price_diff, heading, overall, fields, components, detailed, attrs, lines, translations,
+                  search_text)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-        $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+        $12, $13, $14, $15, $16, $17, $18, $19, $20, $21,
+        $22)
 `
 
 type InsertGemParams struct {
@@ -343,6 +356,7 @@ type InsertGemParams struct {
 	Attrs        []byte
 	Lines        []byte
 	Translations []byte
+	SearchText   string
 }
 
 func (q *Queries) InsertGem(ctx context.Context, arg InsertGemParams) error {
@@ -368,6 +382,7 @@ func (q *Queries) InsertGem(ctx context.Context, arg InsertGemParams) error {
 		arg.Attrs,
 		arg.Lines,
 		arg.Translations,
+		arg.SearchText,
 	)
 	return err
 }
@@ -385,6 +400,36 @@ func (q *Queries) InterruptScans(ctx context.Context, sources []string) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const lastFull = `-- name: LastFull :one
+SELECT COALESCE(max(started_at) FILTER (WHERE status = 'done'), 'epoch')::timestamptz AS done_started,
+       COALESCE(max(finished_at), 'epoch')::timestamptz AS last_finished,
+       COALESCE((array_agg(ads ORDER BY id DESC)
+           FILTER (WHERE status = 'done' AND complete AND started_at > now() - interval '14 days'))[1], 0)::int AS complete_ads
+FROM gem_scans WHERE source = $1 AND category = $2 AND mode = 'full'
+`
+
+type LastFullParams struct {
+	Source   string
+	Category string
+}
+
+type LastFullRow struct {
+	DoneStarted  pgtype.Timestamptz
+	LastFinished pgtype.Timestamptz
+	CompleteAds  int32
+}
+
+// The full scans of a category: when the last one that got through began and
+// when the last one that ended did (the epoch when there was none), and how
+// many listings the last complete one of the past two weeks saw (0 = none):
+// an incomplete one is nothing to measure by, an old one no longer.
+func (q *Queries) LastFull(ctx context.Context, arg LastFullParams) (LastFullRow, error) {
+	row := q.db.QueryRow(ctx, lastFull, arg.Source, arg.Category)
+	var i LastFullRow
+	err := row.Scan(&i.DoneStarted, &i.LastFinished, &i.CompleteAds)
+	return i, err
 }
 
 const latestScan = `-- name: LatestScan :one
@@ -424,26 +469,27 @@ func (q *Queries) LatestScan(ctx context.Context, arg LatestScanParams) (GemScan
 }
 
 const listGems = `-- name: ListGems :many
-SELECT source, external_id, scan_id, title, url, image_url, price, price_value, buy, score, overall, fields, detailed, display_score, price_diff, components, category, heading, attrs, lines, translations FROM gems
+SELECT source, external_id, scan_id, title, url, image_url, price, price_value, buy, score, overall, fields, detailed, display_score, price_diff, components, category, heading, attrs, lines, translations, search_text FROM gems
 WHERE source = $1 AND category = $2
   AND ($3::text = '' OR buy = $3::text)
   AND ($4::float8 = 0 OR price_value >= $4::float8)
   AND ($5::float8 = 0 OR price_value <= $5::float8)
   AND (NOT $6::boolean OR detailed)
+  AND search_text LIKE ALL($7::text[])
   AND NOT EXISTS (
-      SELECT 1 FROM jsonb_each($7::jsonb) c
+      SELECT 1 FROM jsonb_each($8::jsonb) c
       WHERE NOT COALESCE(c.value ? (attrs->>c.key), FALSE))
   AND NOT EXISTS (
-      SELECT 1 FROM jsonb_each($8::jsonb) r
+      SELECT 1 FROM jsonb_each($9::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) < (r.value->>0)::float8
          OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
 ORDER BY
-  CASE WHEN $9::text = 'price' THEN price_value END ASC,
-  CASE WHEN $9::text = 'discount' THEN price_diff END ASC NULLS LAST,
-  CASE WHEN $10::text <> '' AND NOT $11::boolean THEN NULLIF((attrs->>($10::text))::float8, 0) END ASC NULLS LAST,
-  CASE WHEN $10::text <> '' AND $11::boolean THEN NULLIF((attrs->>($10::text))::float8, 0) END DESC NULLS LAST,
+  CASE WHEN $10::text = 'price' THEN price_value END ASC,
+  CASE WHEN $10::text = 'discount' THEN price_diff END ASC NULLS LAST,
+  CASE WHEN $11::text <> '' AND NOT $12::boolean THEN NULLIF((attrs->>($11::text))::float8, 0) END ASC NULLS LAST,
+  CASE WHEN $11::text <> '' AND $12::boolean THEN NULLIF((attrs->>($11::text))::float8, 0) END DESC NULLS LAST,
   score DESC, price_value ASC, external_id
-LIMIT $13 OFFSET $12
+LIMIT $14 OFFSET $13
 `
 
 type ListGemsParams struct {
@@ -453,6 +499,7 @@ type ListGemsParams struct {
 	MinPrice     float64
 	MaxPrice     float64
 	DetailedOnly bool
+	Words        []string
 	Choices      []byte
 	Ranges       []byte
 	Sort         string
@@ -466,7 +513,7 @@ type ListGemsParams struct {
 // filters match everything; keep the WHERE in step with CountGems.
 // choices: {"body": ["wagon", "sedan"]}, the attr must be one of them.
 // ranges: {"year": [2015, 0]}, from and to with 0 = open; a "to" also needs
-// the attr known.
+// the attr known. words: LIKE patterns, all of which search_text must match.
 func (q *Queries) ListGems(ctx context.Context, arg ListGemsParams) ([]Gem, error) {
 	rows, err := q.db.Query(ctx, listGems,
 		arg.Source,
@@ -475,6 +522,7 @@ func (q *Queries) ListGems(ctx context.Context, arg ListGemsParams) ([]Gem, erro
 		arg.MinPrice,
 		arg.MaxPrice,
 		arg.DetailedOnly,
+		arg.Words,
 		arg.Choices,
 		arg.Ranges,
 		arg.Sort,
@@ -512,6 +560,7 @@ func (q *Queries) ListGems(ctx context.Context, arg ListGemsParams) ([]Gem, erro
 			&i.Attrs,
 			&i.Lines,
 			&i.Translations,
+			&i.SearchText,
 		); err != nil {
 			return nil, err
 		}

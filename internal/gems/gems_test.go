@@ -59,6 +59,9 @@ func (things) Spec() Spec {
 		Sorts: []Sort{{ID: "newest", Key: "year", Desc: true}},
 	}
 }
+func (things) Brief(_ sources.Source, l events.ListingDiscovered) (string, map[string]any) {
+	return "Thing " + l.ExternalID, map[string]any{"colour": l.Attrs["colour"]}
+}
 func (things) Belongs(_ sources.Source, l events.ListingDiscovered) bool {
 	return strings.HasSuffix(l.Feed, "/sell")
 }
@@ -86,6 +89,8 @@ func (r *thingRater) Rate(i int) (Rated, bool) {
 	}
 	d := p/10000 - 1
 	x.PriceDiff = &d
+	text, _ := l.Str("text")
+	x.Text = l.Title + " " + text
 	x.Components = []Component{{Key: "price", X: -d, Weight: 3, Points: -3 * d, Why: "priced"}}
 	x.Fields = []events.Field{{Name: "Price", Value: "fine"}}
 	x.Translations = map[string]Text{"lv": {Overall: "labi", Fields: []events.Field{{Name: "Cena", Value: "laba"}},
@@ -106,6 +111,7 @@ func (r *thingRater) Rate(i int) (Rated, bool) {
 type fakeSite struct {
 	pages     [][]events.ListingDiscovered
 	fetches   int             // list pages read
+	feedErrs  []error         // what the next list page reads fail with
 	reads     []string        // ad pages read
 	enrichErr error           // every ad page fails with it
 	removed   map[string]bool // ads whose page says they were removed
@@ -114,6 +120,12 @@ type fakeSite struct {
 func (*fakeSite) Name() string { return "site" }
 func (f *fakeSite) FetchFeed(_ context.Context, _ string, page int) ([]events.ListingDiscovered, error) {
 	f.fetches++
+	if len(f.feedErrs) > 0 {
+		err := f.feedErrs[0]
+		if f.feedErrs = f.feedErrs[1:]; err != nil {
+			return nil, err
+		}
+	}
 	return slices.Clone(f.pages[min(page, len(f.pages))-1]), nil
 }
 func (*fakeSite) PlanFeeds(w []string, _ int) []string            { return w }
@@ -275,8 +287,8 @@ func TestScan(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("latest: %v %v", ok, err)
 	}
-	if scan.Status != "done" || scan.Category != "things" || scan.Pages != 3 || scan.Ads != 5 || scan.Gone != 1 || scan.Rated != 5 {
-		t.Errorf("scan = %+v, want done after 3 pages (the last a repeat), 5 ads, 1 gone, 5 rated", scan)
+	if scan.Status != "done" || scan.Category != "things" || scan.Pages != 4 || scan.Ads != 5 || scan.Gone != 1 || scan.Rated != 5 {
+		t.Errorf("scan = %+v, want done after 4 pages (two repeats), 5 ads, 1 gone, 5 rated", scan)
 	}
 	if store.ads["sold"].Active {
 		t.Error("the ad no longer listed is still active")
@@ -288,8 +300,8 @@ func TestScan(t *testing.T) {
 	if scan.Phase != "detailing" || scan.DetailTotal != 3 || scan.Detailed != 3 {
 		t.Errorf("detail progress = %s %d/%d, want detailing 3/3", scan.Phase, scan.Detailed, scan.DetailTotal)
 	}
-	if pace.waits != 3+3 {
-		t.Errorf("%d throttle waits, want one per feed page (3) and ad page (3)", pace.waits)
+	if pace.waits != 4+3 {
+		t.Errorf("%d throttle waits, want one per feed page (4) and ad page (3)", pace.waits)
 	}
 	for _, d := range pace.pauses {
 		if d < time.Second || d > 3*time.Second/2 {
@@ -398,6 +410,40 @@ func TestScan(t *testing.T) {
 	}
 	if _, err := svc.List(ctx, "site", "flats", Query{}); !errors.Is(err, ErrBadQuery) {
 		t.Errorf("unknown category: err = %v", err)
+	}
+
+	// Words: all of them, whatever the case and accents, in the title or the
+	// ad's text (an ad not read is known by its title only); the counts
+	// follow, and LIKE's own signs are just characters.
+	texts := map[string]string{"a": "Pilnpiedziņa QUATTRO, 100% kārtībā", "d": "quattro, a_b, atpakaļskata kamera", "b": `back\slash`}
+	for _, page := range site.pages {
+		for _, l := range page {
+			if text, ok := texts[l.ExternalID]; ok {
+				l.Attrs["text"] = text
+			}
+		}
+	}
+	runScan(t, svc, scanner)
+	for text, want := range map[string][]string{
+		"": {"a", "d", "b", "c", "huge"}, "  ": {"a", "d", "b", "c", "huge"}, "thing": {"a", "d", "b", "c", "huge"},
+		"quattro": {"a", "d"}, "Quattro pilnpiedzina": {"a"}, "ATPAKALSKATA": {"d"}, "quattro xenon": nil,
+		"100%": {"a"}, "%": {"a"}, "a_b": {"d"}, "_": {"d"}, `\`: {"b"}, "'": nil, "quat\x00tro": {"a", "d"}, "\xff": {"a", "d", "b", "c", "huge"},
+	} {
+		p, err := svc.List(ctx, "site", "things", Query{Text: text})
+		var got []string
+		for _, g := range p.Items {
+			got = append(got, g.ExternalID)
+		}
+		n, buys := 0, 0
+		for _, c := range p.Facets["colour"] {
+			n += c.Count
+		}
+		for _, b := range p.Buys {
+			buys += b.Count
+		}
+		if err != nil || !slices.Equal(got, want) || p.Total != len(want) || n != len(want) || buys != len(want) {
+			t.Errorf("words %q: %v (total %d, facets %d, verdicts %d, err %v), want %v", text, got, p.Total, n, buys, err, want)
+		}
 	}
 
 	// Done, a new scan may be requested; ad pages read before are not read
@@ -567,9 +613,51 @@ func TestScanIncomplete(t *testing.T) {
 		t.Errorf("empty mid-feed: %+v, %d active; want nothing sold", scan, active(store))
 	}
 
+	// Far fewer listed than the scan before saw: the crawl broke off.
+	store = storeWith(0)
+	runScan(t, svc, newScanner(svc, &fakeSite{pages: [][]events.ListingDiscovered{cheapThings(10)}}, store, &pacing{}, 10))
+	site = &fakeSite{pages: [][]events.ListingDiscovered{cheapThings(7)}}
+	store.scanned = map[string]bool{}
+	for range 2 { // the second is not measured by the first
+		scan = runScan(t, svc, newScanner(svc, site, store, &pacing{}, 10))
+		if scan.Status != "done" || scan.Complete || !strings.Contains(scan.Note, "far fewer") || active(store) != 10 {
+			t.Errorf("far fewer: %+v, %d active; want nothing sold", scan, active(store))
+		}
+		store.scanned = map[string]bool{}
+	}
+	// Two weeks on, that is what there is.
+	if _, err := svc.pool.Exec(context.Background(), `UPDATE gem_scans SET started_at = started_at - interval '15 days'`); err != nil {
+		t.Fatal(err)
+	}
+	scan = runScan(t, svc, newScanner(svc, site, store, &pacing{}, 10))
+	if !scan.Complete || scan.Gone != 3 {
+		t.Errorf("two weeks on: %+v, want complete with 3 sold", scan)
+	}
+
+	// A single empty page is the site's hiccup: the crawl goes on.
+	store = storeWith(0)
+	site = &fakeSite{pages: [][]events.ListingDiscovered{cheapThings(5), {}, {thing("late", 9000, "red", 2020)}}}
+	scan = runScan(t, svc, newScanner(svc, site, store, &pacing{}, 10))
+	if !scan.Complete || scan.Ads != 6 {
+		t.Errorf("hiccup: %+v, want complete with 6 ads", scan)
+	}
+
+	// A page that fails is read again after a pause; three times is enough.
+	site = &fakeSite{pages: [][]events.ListingDiscovered{cheapThings(6)}, feedErrs: []error{errors.New("timeout"), statusErr(503)}}
+	pace := &pacing{}
+	scan = runScan(t, svc, newScanner(svc, site, newStore(), pace, 10))
+	if !scan.Complete || scan.Ads != 6 || len(pace.pauses) < 2 || pace.pauses[0] != time.Minute || pace.pauses[1] != 2*time.Minute {
+		t.Errorf("two failures: %+v, paused %v; want complete", scan, pace.pauses)
+	}
+	site = &fakeSite{pages: [][]events.ListingDiscovered{cheapThings(6)}, feedErrs: []error{nil, statusErr(403), statusErr(403), statusErr(403)}}
+	scan = runScan(t, svc, newScanner(svc, site, newStore(), &pacing{}, 10))
+	if scan.Status != "failed" || site.fetches != 4 {
+		t.Errorf("failing for good: %+v after %d reads, want failed after 4", scan, site.fetches)
+	}
+
 	// A plausible share gone is marked, and the scan is complete.
 	store = storeWith(1)
-	site = &fakeSite{pages: [][]events.ListingDiscovered{{thing("a", 9000, "red", 2020), thing("b", 9100, "red", 2020), thing("c", 9200, "red", 2020)}}}
+	site = &fakeSite{pages: [][]events.ListingDiscovered{cheapThings(6)}}
 	scan = runScan(t, svc, newScanner(svc, site, store, &pacing{}, 10))
 	if !scan.Complete || scan.Note != "" || scan.Gone != 1 {
 		t.Errorf("normal: %+v, want complete with 1 sold", scan)
@@ -621,22 +709,93 @@ func TestScheduleRerates(t *testing.T) {
 		return scan
 	}
 
-	scanner.scheduleRerates(ctx, []string{"site"})
+	scanner.schedule(ctx, []string{"site"})
 	if _, ok, _ := svc.LatestScan(ctx, "site", "things"); ok {
 		t.Fatal("recalculation queued for a category never scanned")
 	}
 
 	first := runScan(t, svc, scanner)
-	scanner.scheduleRerates(ctx, []string{"site"})
+	scanner.schedule(ctx, []string{"site"})
 	if got := latest(); got.ID != first.ID {
 		t.Fatalf("queued %+v right after a scan", got)
 	}
 
 	now = first.FinishedAt.Add(time.Hour + time.Minute)
-	scanner.scheduleRerates(ctx, []string{"site"})
-	scanner.scheduleRerates(ctx, []string{"site"}) // once is enough
+	scanner.schedule(ctx, []string{"site"})
+	scanner.schedule(ctx, []string{"site"}) // once is enough
 	got := latest()
 	if got.ID == first.ID || got.Mode != Rate || got.Status != "requested" {
 		t.Fatalf("an hour later: latest %+v, want a requested recalculation", got)
+	}
+}
+
+// A full scan runs FullEvery after the last one that got through began, in
+// place of a recalculation; one that failed is tried again, not at once.
+func TestScheduleFull(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	site := &fakeSite{pages: [][]events.ListingDiscovered{{thing("a", 9000, "red", 2020)}}}
+	scanner := newScanner(svc, site, newStore(), &pacing{}, 10)
+	scanner.RerateEvery, scanner.FullEvery = time.Hour, 24*time.Hour
+	now := time.Now()
+	scanner.Now = func() time.Time { return now }
+	// next schedules, and runs what that queued.
+	next := func() Mode {
+		t.Helper()
+		scanner.schedule(ctx, []string{"site"})
+		r, err := svc.q.ClaimScan(ctx, []string{"site"})
+		if err != nil {
+			return ""
+		}
+		scanner.run(ctx, scanOf(r))
+		return Mode(r.Mode)
+	}
+
+	if m := next(); m != "" {
+		t.Fatalf("never scanned: queued %q", m)
+	}
+	runScan(t, svc, scanner)
+	// Scans are recorded at the database's time, so age them instead.
+	age := func(d time.Duration) {
+		t.Helper()
+		if _, err := svc.pool.Exec(ctx, `UPDATE gem_scans SET started_at = started_at - $1::interval, finished_at = finished_at - $1::interval`, d.String()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if m := next(); m != "" {
+		t.Errorf("right after: queued %q", m)
+	}
+	age(2 * time.Hour)
+	if m := next(); m != Rate {
+		t.Errorf("2 hours later: %q, want a recalculation", m)
+	}
+	age(22*time.Hour + time.Minute)
+	site.feedErrs = []error{statusErr(403), statusErr(403), statusErr(403)}
+	if m := next(); m != Full {
+		t.Fatalf("a day later: %q, want a full scan", m)
+	}
+	if last, _, _ := svc.LatestScan(ctx, "site", "things"); last.Status != "failed" {
+		t.Fatalf("scan = %+v, want failed", last)
+	}
+	age(2 * time.Hour)
+	if m := next(); m != Rate {
+		t.Errorf("2 hours after it failed: %q, want a recalculation meanwhile", m)
+	}
+	age(2 * time.Hour)
+	if m := next(); m != Full {
+		t.Errorf("4 hours after it failed: %q, want it tried again", m)
+	}
+	if m := next(); m != "" {
+		t.Errorf("after it got through: queued %q", m)
+	}
+	// Either alone.
+	age(25 * time.Hour)
+	scanner.RerateEvery, scanner.FullEvery = time.Hour, 0
+	if m := next(); m != Rate {
+		t.Errorf("full scans off: %q, want a recalculation", m)
+	}
+	scanner.RerateEvery, scanner.FullEvery = 0, 24*time.Hour
+	if m := next(); m != Full {
+		t.Errorf("recalculations off: %q, want a full scan", m)
 	}
 }

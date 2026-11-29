@@ -16,6 +16,9 @@ type Category interface {
 	// Rater rates items, the stored listings of src in the scan's scope;
 	// ok is false when src cannot be rated for this category.
 	Rater(src sources.Source, items []Item) (r Rater, ok bool)
+	// Brief says what a listing is (as Rated.Heading) and its Spec's values
+	// (as Rated.Attrs), for one that cannot be rated.
+	Brief(src sources.Source, l events.ListingDiscovered) (heading string, attrs map[string]any)
 	// Belongs reports whether a stored listing of src counts as one of the
 	// category's for sale. It is also asked of ads with only Source, Feed
 	// and Location, to mark the sold ones.
@@ -60,6 +63,9 @@ type Rated struct {
 	// Attrs are the values the filters and cards show, keyed as the
 	// category's Spec: numbers float64, the rest strings; unknown left out.
 	Attrs map[string]any
+	// Text is what people search words in, in whatever language the listing
+	// is written; normalized when stored.
+	Text string
 	// Translations are Overall, Fields and the components' Why in other
 	// languages than English, by language code ("lv").
 	Translations map[string]Text

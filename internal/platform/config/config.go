@@ -84,6 +84,9 @@ type Scraper struct {
 	// GemRerateEvery is how long after a gem scan finished its category is
 	// recalculated from the stored ads; 0 = only when an admin asks.
 	GemRerateEvery time.Duration
+	// GemFullEvery is how long after a category's last full gem scan the next
+	// one runs; 0 = only when an admin asks.
+	GemFullEvery time.Duration
 }
 
 type AdminChannel struct{ Kind, Target string }
@@ -100,6 +103,7 @@ func ScraperFromEnv() (Scraper, error) {
 		AdminChannel:   AdminChannel{Kind: env("ADMIN_CHANNEL_KIND", "discord"), Target: os.Getenv("ADMIN_CHANNEL_ID")},
 		GemDetailGap:   time.Duration(envInt("GEM_DETAIL_GAP_SECONDS", 1)) * time.Second,
 		GemRerateEvery: time.Duration(envInt("GEM_RERATE_MINUTES", 60)) * time.Minute,
+		GemFullEvery:   time.Duration(envInt("GEM_FULL_HOURS", 24)) * time.Hour,
 	}
 	var errs []error
 	if c.GemDetailGap < 0 {
@@ -107,6 +111,9 @@ func ScraperFromEnv() (Scraper, error) {
 	}
 	if c.GemRerateEvery < 0 {
 		errs = append(errs, errors.New("GEM_RERATE_MINUTES must not be negative"))
+	}
+	if c.GemFullEvery < 0 {
+		errs = append(errs, errors.New("GEM_FULL_HOURS must not be negative"))
 	}
 	if c.CrawlInterval <= 0 {
 		errs = append(errs, errors.New("CRAWL_INTERVAL_MINUTES must be positive"))
@@ -197,7 +204,7 @@ func AdminFromEnv() (Admin, error) {
 	c := Admin{
 		Common:         commonFromEnv(),
 		FeedCollapseAt: envInt("FEED_COLLAPSE_AT", 3),
-		Retention:      time.Duration(envInt("RETENTION_HOURS", 60*24)) * time.Hour,
+		Retention:      time.Duration(envInt("RETENTION_HOURS", 30*24)) * time.Hour,
 	}
 	if c.Retention <= 0 {
 		return c, errors.New("RETENTION_HOURS must be positive")

@@ -18,6 +18,7 @@ import (
 
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/gems/gemsdb"
+	"github.com/A1nar-S/advertisiment-monitoring/internal/platform/textutil"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/sources"
 )
 
@@ -70,6 +71,10 @@ type Scanner struct {
 	// all found by a full scan. Only a category an admin scanned once is
 	// kept up; 0 = never.
 	RerateEvery time.Duration
+	// FullEvery queues a full scan of a category this long after the last one
+	// began, so ads that ended, were replaced or changed do not stay in the
+	// finder; as RerateEvery, only where an admin scanned once; 0 = never.
+	FullEvery time.Duration
 	// Now is the clock; nil is time.Now. Tests set it.
 	Now func() time.Time
 }
@@ -85,6 +90,13 @@ const (
 	pushbackWait = time.Minute
 	maxPushbacks = 3
 	maxFailures  = 10
+)
+
+// A list page is read at most maxPageTries times, pausing as above between;
+// a full scan that failed is queued again after fullRetry.
+const (
+	maxPageTries = 3
+	fullRetry    = 3 * time.Hour
 )
 
 // scannable are the sources that can scan at least one of the service's
@@ -119,7 +131,7 @@ func (s *Scanner) Run(ctx context.Context) {
 		r, err := s.Service.q.ClaimScan(ctx, names)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			s.scheduleRerates(ctx, names)
+			s.schedule(ctx, names)
 		case err != nil:
 			if ctx.Err() == nil {
 				slog.Error("claim gem scan", "err", err)
@@ -135,10 +147,11 @@ func (s *Scanner) Run(ctx context.Context) {
 	}
 }
 
-// scheduleRerates queues a recalculation of every category of names whose
-// last scan finished RerateEvery ago. The next poll claims it.
-func (s *Scanner) scheduleRerates(ctx context.Context, names []string) {
-	if s.RerateEvery <= 0 {
+// schedule queues what the categories of names are due: a full scan
+// FullEvery after their last one, else a recalculation RerateEvery after
+// their last scan of either kind. The next poll claims it.
+func (s *Scanner) schedule(ctx context.Context, names []string) {
+	if s.RerateEvery <= 0 && s.FullEvery <= 0 {
 		return
 	}
 	now := time.Now()
@@ -152,16 +165,38 @@ func (s *Scanner) scheduleRerates(ctx context.Context, names []string) {
 				continue
 			}
 			last, ok, err := s.Service.LatestScan(ctx, name, cat.ID())
-			if err != nil || !ok || last.FinishedAt == nil || now.Sub(*last.FinishedAt) < s.RerateEvery {
-				continue // never scanned, still going, or recent
+			if err != nil || !ok || last.FinishedAt == nil {
+				continue // never scanned, or still going
 			}
-			if _, err := s.Service.RequestScan(ctx, name, cat.ID(), Rate); err == nil {
-				slog.Info("gem recalculation queued", "source", name, "category", cat.ID(), "last", last.FinishedAt)
+			mode := Rate
+			if full, err := s.fullDue(ctx, name, cat.ID(), now); err != nil {
+				slog.Warn("last full gem scan", "source", name, "category", cat.ID(), "err", err)
+				continue
+			} else if full {
+				mode = Full
+			} else if s.RerateEvery <= 0 || now.Sub(*last.FinishedAt) < s.RerateEvery {
+				continue
+			}
+			if _, err := s.Service.RequestScan(ctx, name, cat.ID(), mode); err == nil {
+				slog.Info("gem scan queued", "source", name, "category", cat.ID(), "mode", mode, "last", last.FinishedAt)
 			} else if !errors.Is(err, ErrBusy) && ctx.Err() == nil {
-				slog.Warn("queue gem recalculation", "source", name, "category", cat.ID(), "err", err)
+				slog.Warn("queue gem scan", "source", name, "category", cat.ID(), "mode", mode, "err", err)
 			}
 		}
 	}
+}
+
+// fullDue: the last full scan that got through began FullEvery ago, and the
+// last one that did not ended long enough ago to try again.
+func (s *Scanner) fullDue(ctx context.Context, source, category string, now time.Time) (bool, error) {
+	if s.FullEvery <= 0 {
+		return false, nil
+	}
+	r, err := s.Service.q.LastFull(ctx, gemsdb.LastFullParams{Source: source, Category: category})
+	if err != nil {
+		return false, err
+	}
+	return now.Sub(r.DoneStarted.Time) >= s.FullEvery && now.Sub(r.LastFinished.Time) >= min(fullRetry, s.FullEvery), nil
 }
 
 // outcome is what a scan did, for its record.
@@ -266,6 +301,10 @@ func (s *Scanner) scan(ctx context.Context, scan Scan) (outcome, error) {
 // relist reads every list page of the category again, waits for ingest to
 // store them and marks sold the listings it no longer has.
 func (s *Scanner) relist(ctx context.Context, scan Scan, src sources.Source, cat Category, scope sources.ScanScope, out *outcome) error {
+	before, err := s.Service.q.LastFull(ctx, gemsdb.LastFullParams{Source: scan.Source, Category: scan.Category})
+	if err != nil {
+		return fmt.Errorf("last full scan: %w", err)
+	}
 	seen, complete, err := s.crawl(ctx, scan, src, scope.Feed)
 	if err != nil {
 		return err
@@ -278,6 +317,10 @@ func (s *Scanner) relist(ctx context.Context, scan Scan, src sources.Source, cat
 	}
 	if !complete {
 		out.notes = append(out.notes, fmt.Sprintf("stopped after %d pages before the end; sold ones not updated", s.MaxPages))
+		return nil
+	}
+	if before.CompleteAds > 0 && float64(len(seen)) < minSeenShare*float64(before.CompleteAds) {
+		out.notes = append(out.notes, fmt.Sprintf("the site listed %d, far fewer than the %d before; sold ones not updated", len(seen), before.CompleteAds))
 		return nil
 	}
 	var note string
@@ -300,14 +343,13 @@ var errEmptyStart = errors.New("the first page listed nothing; the site may be b
 // crawl reads every page of feed, handing what it finds to ingest, and
 // returns the IDs it saw. complete is false when it stopped at MaxPages
 // rather than at the end of the feed: past the last page a site shows
-// nothing, or the last page again.
+// nothing, or a page again. Two such pages in a row are the end; a single
+// one may be the site's hiccup.
 func (s *Scanner) crawl(ctx context.Context, scan Scan, src sources.Source, feed string) (seen map[string]bool, complete bool, err error) {
 	seen = map[string]bool{}
+	stale := 0 // pages in a row with nothing new
 	for page := 1; page <= s.MaxPages; page++ {
-		if !s.Wait(ctx, scan.Source) {
-			return seen, false, ctx.Err()
-		}
-		ls, err := src.FetchFeed(ctx, feed, page)
+		ls, err := s.listPage(ctx, src, feed, page)
 		if err != nil {
 			return seen, false, fmt.Errorf("page %d: %w", page, err)
 		}
@@ -329,11 +371,31 @@ func (s *Scanner) crawl(ctx context.Context, scan Scan, src sources.Source, feed
 		if err := s.Service.q.ScanProgress(ctx, gemsdb.ScanProgressParams{ID: scan.ID, Pages: int32(page), Ads: int32(len(seen))}); err != nil {
 			return seen, false, err
 		}
-		if fresh == 0 {
+		if fresh > 0 {
+			stale = 0
+		} else if stale++; stale == 2 {
 			return seen, true, nil
 		}
 	}
 	return seen, false, nil
+}
+
+// listPage reads one list page, trying again after a pause when it fails: a
+// scan reads hundreds, and one the site was slow to answer must not end it.
+func (s *Scanner) listPage(ctx context.Context, src sources.Source, feed string, page int) ([]events.ListingDiscovered, error) {
+	for try := 1; ; try++ {
+		if !s.Wait(ctx, src.Name()) {
+			return nil, ctx.Err()
+		}
+		ls, err := src.FetchFeed(ctx, feed, page)
+		if err == nil || try == maxPageTries || ctx.Err() != nil {
+			return ls, err
+		}
+		slog.Warn("gem scan: list page unavailable", "page", page, "try", try, "err", err)
+		if !s.sleep(ctx, pushbackWait<<(try-1)) {
+			return nil, ctx.Err()
+		}
+	}
 }
 
 // Waiting for ingest: every awaitEvery, up to Scanner.AwaitStored,
@@ -373,6 +435,10 @@ func (s *Scanner) awaitStored(ctx context.Context, source string, seen map[strin
 // one scan, the crawl more likely broke off (an empty page mid-feed) than
 // half the market sold, so nothing is marked.
 const maxGoneShare = 0.5
+
+// minSeenShare: a crawl that saw less than this of what the last complete
+// one did broke off early, whatever its end looked like.
+const minSeenShare = 0.8
 
 // markGone marks sold the category's listings the scan did not see, and
 // returns them; note says so when it refused to.
@@ -581,6 +647,7 @@ func row(scan Scan, it Item, x Rated) gemsdb.InsertGemParams {
 		Buy: x.Buy, Score: score, DisplayScore: int32(x.Display), PriceDiff: x.PriceDiff,
 		Heading: x.Heading, Overall: x.Overall, Fields: fields, Components: components,
 		Detailed: it.Detailed, Attrs: attrs, Lines: lines, Translations: translations,
+		SearchText: textutil.Normalize(clean(x.Text)),
 	}
 }
 
