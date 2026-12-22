@@ -30,7 +30,7 @@ type Checker struct {
 	Service *Service
 	Store   CheckStore
 	Sources sources.Registry
-	// KeepAdPage tells ingest an ad is gone.
+	// KeepAdPage tells ingest, and the finder (Scanner.Ended), an ad is gone.
 	KeepAdPage func(context.Context, events.AdPageRead) error
 	// Timeout bounds the read of the page; 0 = 8 seconds.
 	Timeout time.Duration
@@ -275,6 +275,9 @@ func gemOf(it Item, x Rated) Gem {
 	}
 	if l.PriceValue != nil {
 		g.PriceValue = *l.PriceValue
+	}
+	if !it.LastSeen.IsZero() {
+		g.LastSeen = &it.LastSeen
 	}
 	if g.Attrs == nil {
 		g.Attrs = map[string]any{}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/A1nar-S/advertisiment-monitoring/internal/gems/cars"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/listings"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/platform/config"
+	"github.com/A1nar-S/advertisiment-monitoring/internal/platform/kafka"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/scraping"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/sources"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/web"
@@ -62,7 +64,8 @@ func gemItems(rows []listings.StoredAd, err error) ([]gems.Item, error) {
 }
 
 // runGemScans runs the scans admins request, spacing feed and ad-page
-// requests with the regular scraping's throttles.
+// requests with the regular scraping's throttles, and takes ads that ended
+// out of the finder.
 func runGemScans(ctx context.Context, svc *gems.Service, store *listings.Service, pub publisher, reg sources.Registry,
 	throttles map[string]*scraping.Throttle, cfg config.Scraper, wg *sync.WaitGroup) {
 	scanner := &gems.Scanner{
@@ -76,10 +79,25 @@ func runGemScans(ctx context.Context, svc *gems.Service, store *listings.Service
 		DetailGap: cfg.GemDetailGap, MaxPages: gemMaxPages, PollEvery: gemPollEvery,
 		RerateEvery: cfg.GemRerateEvery, FullEvery: cfg.GemFullEvery,
 	}
-	wg.Add(1)
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
 		scanner.Run(ctx)
+	}()
+	// Whoever finds that an ad ended (a checked listing, an alert, a scan)
+	// tells ingest; the finder hears it too, and need not wait for a rating.
+	go func() {
+		defer wg.Done()
+		err := kafka.Consume(ctx, subscription(cfg.Common, "scraper-ended", events.TopicListingDetails),
+			func(ctx context.Context, r events.AdPageRead) error {
+				if !r.Gone {
+					return nil
+				}
+				return scanner.Ended(ctx, r.Listing.Source, r.Listing.ExternalID)
+			})
+		if err != nil {
+			slog.Error("ended ads", "err", err)
+		}
 	}()
 }
 

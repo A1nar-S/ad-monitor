@@ -137,7 +137,13 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   scanned in full `GEM_FULL_HOURS` (default 24, 0 = off) after its last full scan began (a failed one: 3 h later), which
   is what drops ended, replaced and sold ads; the "Rescan" button is the same by hand. List pages are tried 3 times;
   the end of the feed is two pages in a row with nothing new, and a crawl that saw under 80% of the last complete one
-  (of the past two weeks) marks nothing sold. `q` searches words (all of them) in `gems.search_text` (heading, title, the read text;
+  (of the past two weeks) did not reach it. A full scan that did not (that, a failed page, a restart, the page cap) still
+  marks sold what it got past: the feed goes by when an ad was last posted or renewed, so ads not renewed since the last
+  complete scan keep its order (`gem_feed_order`), and once the crawl's last page is in that order an ad from above it
+  that was not seen has ended (`passed` in `scan.go`; when in doubt, nothing). It asks the site for nothing more.
+  An ad found ended by anyone (a checked listing, an alert, a scan) leaves `gems` at once: the scraper, their only
+  writer, also reads `listings.details` (group `scraper-ended`, `Scanner.Ended`), and a running scan does not put it
+  back. Cards say when a list last showed the ad (`last_seen`), as of the last rating. `q` searches words (all of them) in `gems.search_text` (heading, title, the read text;
   `textutil.Normalize`d). Filter counts are faceted: each choice counts the gems every other filter lets through
   (`GemFacets`; a choice also ignores the ones it narrows, a make the model). `db.Open` turns Postgres JIT off: it
   spent ~0.5 s compiling the facet query that runs in ~40 ms.

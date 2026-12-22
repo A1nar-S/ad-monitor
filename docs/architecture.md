@@ -42,6 +42,7 @@ flowchart LR
     matcher -.->|ad pages| sites
     matcher & api & scraper ==>|ad pages read| t4
     t4 ==>|consume| ingest
+    t4 ==>|ended ads| scraper
     api ==>|scan request| t5
     t5 ==>|consume| scraper
 

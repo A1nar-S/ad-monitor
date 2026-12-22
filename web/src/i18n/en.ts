@@ -515,6 +515,9 @@ const en = {
     aboveMarket: '{amount} ({pct}%) above similar ads',
     atMarket: 'Market price',
     listOnly: 'From the list page only',
+    lastSeen: 'Last seen {when}',
+    lastSeenHint:
+      'When the site last listed it. The longer ago, the likelier the ad has ended.',
     count: plural('{n} result', '{n} results'),
     emptyTitle: 'Nothing matches',
     emptyBody: 'Loosen the filters, or wait for the next fetch.',

@@ -36,6 +36,7 @@ import (
 
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/platform/config"
+	bus "github.com/A1nar-S/advertisiment-monitoring/internal/platform/kafka"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/scraping/ss"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/sources"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/subscriptions"
@@ -562,6 +563,32 @@ func TestCarsPipeline(t *testing.T) {
 		var detailed bool
 		err := pool.QueryRow(ctx, `SELECT detailed_at IS NOT NULL FROM listings WHERE external_id = '99100001'`).Scan(&detailed)
 		return err == nil && detailed
+	})
+	// An ad found to have ended leaves the finder at once: the scraper hears
+	// it as ingest does.
+	if _, err := pool.Exec(ctx, `INSERT INTO gem_scans (id, source, category, mode, status) VALUES (1, 'ss.com', 'cars', 'full', 'done')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"58186104", "58218253"} {
+		if _, err := pool.Exec(ctx, `INSERT INTO gems (source, category, external_id, scan_id, title, url, image_url, price, price_value, buy, score,
+			display_score, heading, overall, fields, components, detailed, attrs, lines, translations, search_text, photos, description)
+			VALUES ('ss.com', 'cars', $1, 1, '', '', '', '', 1, 'good', 1, 1, '', '', '[]', '[]', false, '{}', '[]', '{}', '', '[]', '')`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	producer, err := bus.NewProducer(in.brokers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer producer.Close()
+	if err := (publisher{producer, common}).adPage(ctx, events.AdPageRead{Listing: events.ListingDiscovered{Source: "ss.com", ExternalID: "58218253"}, Gone: true}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 30*time.Second, "the ended ad gone from the finder and marked", func() bool {
+		var left string
+		var active bool
+		err := pool.QueryRow(ctx, `SELECT (SELECT string_agg(external_id, ',') FROM gems), (SELECT is_active FROM listings WHERE external_id = '58218253')`).Scan(&left, &active)
+		return err == nil && left == "58186104" && !active
 	})
 	// 3. A new cheap Opel: no search needs its ad page (the Peugeot search
 	// already fails on make), but its alert rates it, so it is read once.

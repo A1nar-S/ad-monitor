@@ -126,6 +126,7 @@ export type Gem = {
   // fields but the overall one, in parts; empty on gems rated before.
   lines: GemLine[]
   detailed: boolean
+  lastSeen?: string // when a list of the site last showed it
   components: GemComponent[]
   // The spec fields' values; unknown ones are missing. Also, for a mileage:
   // mileage_from_text (true), or mileage_in_text when the text gives another.

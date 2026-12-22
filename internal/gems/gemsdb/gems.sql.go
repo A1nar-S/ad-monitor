@@ -160,6 +160,21 @@ func (q *Queries) DetailedCount(ctx context.Context, arg DetailedCountParams) (D
 	return i, err
 }
 
+const dropGems = `-- name: DropGems :exec
+DELETE FROM gems WHERE source = $1 AND external_id = ANY($2::text[])
+`
+
+type DropGemsParams struct {
+	Source string
+	Ids    []string
+}
+
+// The ads ended: they leave the finder before the next rating.
+func (q *Queries) DropGems(ctx context.Context, arg DropGemsParams) error {
+	_, err := q.db.Exec(ctx, dropGems, arg.Source, arg.Ids)
+	return err
+}
+
 const exportGems = `-- name: ExportGems :many
 SELECT external_id, url, image_url, price_value, price_diff, display_score, detailed, attrs, photos, last_seen,
        (CASE WHEN $1::boolean THEN description ELSE '' END)::text AS description
@@ -270,6 +285,22 @@ func (q *Queries) ExportGems(ctx context.Context, arg ExportGemsParams) ([]Expor
 		return nil, err
 	}
 	return items, nil
+}
+
+const feedOrder = `-- name: FeedOrder :one
+SELECT ids FROM gem_feed_order WHERE source = $1 AND category = $2
+`
+
+type FeedOrderParams struct {
+	Source   string
+	Category string
+}
+
+func (q *Queries) FeedOrder(ctx context.Context, arg FeedOrderParams) ([]string, error) {
+	row := q.db.QueryRow(ctx, feedOrder, arg.Source, arg.Category)
+	var ids []string
+	err := row.Scan(&ids)
+	return ids, err
 }
 
 const finishScan = `-- name: FinishScan :exec
@@ -899,6 +930,22 @@ func (q *Queries) RequestScan(ctx context.Context, arg RequestScanParams) (GemSc
 		&i.Mode,
 	)
 	return i, err
+}
+
+const saveFeedOrder = `-- name: SaveFeedOrder :exec
+INSERT INTO gem_feed_order (source, category, ids) VALUES ($1, $2, $3::text[])
+ON CONFLICT (source, category) DO UPDATE SET ids = EXCLUDED.ids
+`
+
+type SaveFeedOrderParams struct {
+	Source   string
+	Category string
+	Ids      []string
+}
+
+func (q *Queries) SaveFeedOrder(ctx context.Context, arg SaveFeedOrderParams) error {
+	_, err := q.db.Exec(ctx, saveFeedOrder, arg.Source, arg.Category, arg.Ids)
+	return err
 }
 
 const scanPending = `-- name: ScanPending :one

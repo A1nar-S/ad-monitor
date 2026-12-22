@@ -67,6 +67,17 @@ SELECT COALESCE(max(started_at) FILTER (WHERE status = 'done'), 'epoch')::timest
            FILTER (WHERE status = 'done' AND complete AND started_at > now() - interval '14 days'))[1], 0)::int AS complete_ads
 FROM gem_scans WHERE source = @source AND category = @category AND mode = 'full';
 
+-- name: SaveFeedOrder :exec
+INSERT INTO gem_feed_order (source, category, ids) VALUES (@source, @category, @ids::text[])
+ON CONFLICT (source, category) DO UPDATE SET ids = EXCLUDED.ids;
+
+-- name: FeedOrder :one
+SELECT ids FROM gem_feed_order WHERE source = @source AND category = @category;
+
+-- name: DropGems :exec
+-- The ads ended: they leave the finder before the next rating.
+DELETE FROM gems WHERE source = @source AND external_id = ANY(@ids::text[]);
+
 -- name: ClearGems :exec
 DELETE FROM gems WHERE source = @source AND category = @category;
 

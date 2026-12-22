@@ -36,6 +36,12 @@ type Gem struct {
 	LastSeen     pgtype.Timestamptz
 }
 
+type GemFeedOrder struct {
+	Source   string
+	Category string
+	Ids      []string
+}
+
 type GemScan struct {
 	ID          int64
 	Source      string

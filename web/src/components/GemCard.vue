@@ -6,6 +6,7 @@ import {
   ChevronDown,
   CircleAlert,
   ClipboardCheck,
+  Clock,
   Cog,
   Gauge,
   ImageOff,
@@ -18,7 +19,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import type { Gem, GemBuy, GemField, GemLine, GemSpec, GemTone } from '../api'
-import { formatNumber, t, tKey } from '../i18n'
+import { formatNumber, formatRelative, t, tKey } from '../i18n'
 
 // One rated listing: photo, price against the market, the verdict and its
 // score, the specs its category shows, and on demand how the score was made.
@@ -242,6 +243,15 @@ const iconTone: Record<GemTone, string> = {
           :title="t('gems.listOnly')"
         >
           <Info :size="12" />{{ t('gems.listOnly') }}
+        </li>
+        <li
+          v-if="gem.lastSeen"
+          class="inline-flex items-center gap-1 px-1 py-0.5 text-gray-500"
+          :title="t('gems.lastSeenHint')"
+        >
+          <Clock :size="12" />{{
+            t('gems.lastSeen', { when: formatRelative(gem.lastSeen) })
+          }}
         </li>
       </ul>
 

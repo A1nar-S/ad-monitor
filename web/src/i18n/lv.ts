@@ -534,6 +534,9 @@ const lv: Messages = {
     aboveMarket: '{amount} ({pct}%) virs līdzīgiem',
     atMarket: 'Tirgus cena',
     listOnly: 'Tikai no saraksta lapas',
+    lastSeen: 'Pēdējoreiz redzēts {when}',
+    lastSeenHint:
+      'Kad vietne to pēdējoreiz rādīja sarakstā. Jo senāk, jo ticamāk, ka sludinājums ir beidzies.',
     count: plural('{n} rezultāts', '{n} rezultāti', '{n} rezultātu'),
     emptyTitle: 'Nekas neatbilst',
     emptyBody: 'Mīkstiniet filtrus vai gaidiet nākamo ielādi.',

@@ -32,7 +32,7 @@ func newTestService(t *testing.T) *Service {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, `DROP TABLE IF EXISTS gems, gem_scans, gems_migrations`); err != nil {
+	if _, err := pool.Exec(ctx, `DROP TABLE IF EXISTS gem_feed_order, gems, gem_scans, gems_migrations`); err != nil {
 		t.Fatal(err)
 	}
 	svc := NewService(pool, things{})

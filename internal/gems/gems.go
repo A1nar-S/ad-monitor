@@ -116,8 +116,8 @@ type Scan struct {
 	Gone        int        `json:"gone"`  // ads no longer on the site, marked sold
 	Rated       int        `json:"rated"` // listings with a verdict
 	Error       string     `json:"error,omitempty"`
-	// Complete: the crawl reached the end and sold ones were marked. Note
-	// says why not. Only a Full scan crawls: a Rate one is never complete.
+	// Complete: the crawl reached the end and all sold ones were marked.
+	// Note says why not. Only a Full scan crawls: a Rate one is never complete.
 	Complete bool   `json:"complete"`
 	Note     string `json:"note,omitempty"`
 	// Phase is listing (pass 1: every listing) or detailing (pass 2: the
@@ -227,6 +227,8 @@ type Gem struct {
 	Fields     []events.Field `json:"fields"`   // the verdict lines, as in an alert
 	Lines      []Line         `json:"lines"`    // the same but the overall one, in parts
 	Detailed   bool           `json:"detailed"` // its ad page was read
+	// LastSeen is when a list of the site last showed it; nil = not known.
+	LastSeen *time.Time `json:"lastSeen,omitempty"`
 	// Components are the score's parts; Attrs the values of the category's
 	// Spec fields (unknown left out).
 	Components []Component    `json:"components"`
@@ -425,6 +427,9 @@ func (s *Service) List(ctx context.Context, source, category string, q Query) (P
 			Price: r.Price, PriceValue: r.PriceValue, PriceDiff: r.PriceDiff, Buy: r.Buy, Score: int(r.DisplayScore),
 			Overall: r.Overall, Detailed: r.Detailed,
 			Fields: []events.Field{}, Lines: []Line{}, Components: []Component{}, Attrs: map[string]any{},
+		}
+		if r.LastSeen.Valid {
+			g.LastSeen = &r.LastSeen.Time
 		}
 		_ = json.Unmarshal(r.Fields, &g.Fields)
 		_ = json.Unmarshal(r.Lines, &g.Lines)

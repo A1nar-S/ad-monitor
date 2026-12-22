@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -62,7 +63,7 @@ type Scanner struct {
 	DetailGap time.Duration
 	// Sleep pauses; nil is a real sleep. Tests skip the waiting.
 	Sleep func(ctx context.Context, d time.Duration) bool
-	// MaxPages caps a scan; one that reaches it marks nothing sold.
+	// MaxPages caps a scan.
 	MaxPages  int
 	PollEvery time.Duration
 	// RerateEvery queues a recalculation (Rate) of a category this long
@@ -78,6 +79,46 @@ type Scanner struct {
 	FullEvery time.Duration
 	// Now is the clock; nil is time.Now. Tests set it.
 	Now func() time.Time
+
+	mu sync.Mutex
+	// ended are the ads Ended was told of and when, by source and ID. A scan
+	// works for hours on the listings it read when it began, so it asks here
+	// before it saves them.
+	ended map[[2]string]time.Time
+}
+
+// Ended takes an ad that ended out of the finder at once, not at the next
+// rating. It may be called while a scan runs, and again for the same ad.
+func (s *Scanner) Ended(ctx context.Context, source, externalID string) error {
+	s.mu.Lock()
+	if s.ended == nil {
+		s.ended = map[[2]string]time.Time{}
+	}
+	s.ended[[2]string{source, externalID}] = time.Now()
+	s.mu.Unlock()
+	return s.Service.q.DropGems(ctx, gemsdb.DropGemsParams{Source: source, Ids: []string{externalID}})
+}
+
+// endedIDs are the ads of source Ended was told of since the scan began.
+func (s *Scanner) endedIDs(source string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var ids []string
+	for k := range s.ended {
+		if k[0] == source {
+			ids = append(ids, k[1])
+		}
+	}
+	return ids
+}
+
+// forgetEnded forgets what Ended was told before a scan that begins now: the
+// stored listings say it, but for the last minute's, which ingest may still
+// be about to store.
+func (s *Scanner) forgetEnded() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.DeleteFunc(s.ended, func(_ [2]string, at time.Time) bool { return time.Since(at) > time.Minute })
 }
 
 // Pass 2's manners: a longer break (20–40 s) and a save (re-rating
@@ -212,6 +253,7 @@ type outcome struct {
 
 func (s *Scanner) run(ctx context.Context, scan Scan) {
 	slog.Info("gem scan started", "id", scan.ID, "source", scan.Source, "category", scan.Category)
+	s.forgetEnded()
 	out, err := s.scan(ctx, scan)
 	status, msg := "done", ""
 	note := strings.Join(out.notes, "; ")
@@ -307,25 +349,33 @@ func (s *Scanner) relist(ctx context.Context, scan Scan, src sources.Source, cat
 		return fmt.Errorf("last full scan: %w", err)
 	}
 	seen, complete, err := s.crawl(ctx, scan, src, scope.Feed)
-	if err != nil {
+	if scan.StartedAt == nil {
 		return err
 	}
-	if scan.StartedAt == nil {
-		return nil
+	if err != nil {
+		// Cut short by shutdown, what it did learn is still kept.
+		mctx := ctx
+		if ctx.Err() != nil {
+			var cancel context.CancelFunc
+			mctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+		}
+		s.markCovered(mctx, scan, src, cat, seen, "the crawl failed", out)
+		return err
 	}
-	if note := s.awaitStored(ctx, src.Name(), seen, *scan.StartedAt); note != "" {
+	if note := s.awaitStored(ctx, src.Name(), seen.ids, *scan.StartedAt); note != "" {
 		out.notes = append(out.notes, note)
 	}
 	if !complete {
-		out.notes = append(out.notes, fmt.Sprintf("stopped after %d pages before the end; sold ones not updated", s.MaxPages))
+		s.markCovered(ctx, scan, src, cat, seen, fmt.Sprintf("stopped after %d pages before the end", s.MaxPages), out)
 		return nil
 	}
-	if before.CompleteAds > 0 && float64(len(seen)) < minSeenShare*float64(before.CompleteAds) {
-		out.notes = append(out.notes, fmt.Sprintf("the site listed %d, far fewer than the %d before; sold ones not updated", len(seen), before.CompleteAds))
+	if before.CompleteAds > 0 && float64(len(seen.ids)) < minSeenShare*float64(before.CompleteAds) {
+		s.markCovered(ctx, scan, src, cat, seen, fmt.Sprintf("the site listed %d, far fewer than the %d before", len(seen.ids), before.CompleteAds), out)
 		return nil
 	}
 	var note string
-	out.goneIDs, note, err = s.markGone(ctx, src, cat, *scan.StartedAt, seen)
+	out.goneIDs, note, err = s.markGone(ctx, src, cat, *scan.StartedAt, seen, nil)
 	out.gone = len(out.goneIDs)
 	if err != nil {
 		return err
@@ -333,21 +383,104 @@ func (s *Scanner) relist(ctx context.Context, scan Scan, src sources.Source, cat
 	out.complete = note == ""
 	if note != "" {
 		out.notes = append(out.notes, note)
+		return nil
+	}
+	if err := s.Service.q.SaveFeedOrder(ctx, gemsdb.SaveFeedOrderParams{Source: scan.Source, Category: scan.Category, Ids: seen.order}); err != nil {
+		slog.Warn("gem scan: save the feed's order", "id", scan.ID, "err", err) // only a scan that breaks off needs it
 	}
 	return nil
+}
+
+// markCovered marks sold what a crawl that did not reach the end shows to
+// be: the listings it got past without seeing. why says how it ended, for
+// the note. The scan goes on, or fails, as it would have.
+func (s *Scanner) markCovered(ctx context.Context, scan Scan, src sources.Source, cat Category, seen crawled, why string, out *outcome) {
+	last, err := s.Service.q.FeedOrder(ctx, gemsdb.FeedOrderParams{Source: scan.Source, Category: scan.Category})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		slog.Warn("gem scan: the feed's order", "id", scan.ID, "err", err)
+	}
+	past := passed(last, seen)
+	if len(past) == 0 {
+		out.notes = append(out.notes, why+"; sold ones not updated")
+		return
+	}
+	var note string
+	out.goneIDs, note, err = s.markGone(ctx, src, cat, *scan.StartedAt, seen, past)
+	out.gone = len(out.goneIDs)
+	if err != nil {
+		slog.Warn("gem scan: mark sold", "id", scan.ID, "err", err)
+		note = "marking the sold ones failed"
+	}
+	out.notes = append(out.notes, cmp.Or(note, fmt.Sprintf("%s; sold ones updated only among the first %d", why, len(past))))
+}
+
+// passedTail is how many listings at the end of a crawl tell how far down
+// the feed it got: about a page.
+const passedTail = 30
+
+// passed are the listings of last, the order of an earlier complete crawl,
+// that a crawl which broke off got past: each is in seen, or no longer on
+// the site. A feed goes by when a listing was last posted or renewed, so
+// those not renewed since keep their order, below all that were. Once the
+// crawl is among them, what stood above its last page was either renewed
+// (and seen higher up) or passed. It is among them when its last page is in
+// the old order and nearly all that stood above were seen; if not, nothing
+// is certain and passed is nil. A listing renewed while the crawl runs can
+// slip by it, as it can by a complete one; the next to see it lists it again.
+func passed(last []string, seen crawled) map[string]bool {
+	rank := make(map[string]int, len(last))
+	for i, id := range last {
+		rank[id] = i
+	}
+	end, n := len(last), 0 // the rank of the tail's first, going up it
+	for _, id := range slices.Backward(seen.order) {
+		r, ok := rank[id]
+		if !ok {
+			continue // not there then
+		}
+		if r >= end {
+			return nil
+		}
+		end = r
+		if n++; n == passedTail {
+			break
+		}
+	}
+	if n < passedTail || end == 0 {
+		return nil
+	}
+	past := make(map[string]bool, end)
+	found := 0
+	for _, id := range last[:end] {
+		past[id] = true
+		if seen.ids[id] {
+			found++
+		}
+	}
+	if float64(found) < minSeenShare*float64(end) {
+		return nil
+	}
+	return past
 }
 
 // errEmptyStart: the feed's first page listed nothing. A block or a layout
 // change looks like that; it is never a real end.
 var errEmptyStart = errors.New("the first page listed nothing; the site may be blocking us or have changed")
 
+// crawled is what a crawl saw: the listings' IDs, and them in the feed's
+// order.
+type crawled struct {
+	ids   map[string]bool
+	order []string
+}
+
 // crawl reads every page of feed, handing what it finds to ingest, and
-// returns the IDs it saw. complete is false when it stopped at MaxPages
+// returns what it saw. complete is false when it stopped at MaxPages
 // rather than at the end of the feed: past the last page a site shows
 // nothing, or a page again. Two such pages in a row are the end; a single
 // one may be the site's hiccup.
-func (s *Scanner) crawl(ctx context.Context, scan Scan, src sources.Source, feed string) (seen map[string]bool, complete bool, err error) {
-	seen = map[string]bool{}
+func (s *Scanner) crawl(ctx context.Context, scan Scan, src sources.Source, feed string) (seen crawled, complete bool, err error) {
+	seen.ids = map[string]bool{}
 	stale := 0 // pages in a row with nothing new
 	for page := 1; page <= s.MaxPages; page++ {
 		ls, err := s.listPage(ctx, src, feed, page)
@@ -359,17 +492,18 @@ func (s *Scanner) crawl(ctx context.Context, scan Scan, src sources.Source, feed
 		}
 		fresh := 0
 		for _, l := range ls {
-			if seen[l.ExternalID] {
+			if seen.ids[l.ExternalID] {
 				continue
 			}
-			seen[l.ExternalID] = true
+			seen.ids[l.ExternalID] = true
+			seen.order = append(seen.order, l.ExternalID)
 			fresh++
 			l.Feed, l.Scanned = feed, true
 			if err := s.Keep(ctx, l); err != nil {
 				return seen, false, fmt.Errorf("keep %s: %w", l.ExternalID, err)
 			}
 		}
-		if err := s.Service.q.ScanProgress(ctx, gemsdb.ScanProgressParams{ID: scan.ID, Pages: int32(page), Ads: int32(len(seen))}); err != nil {
+		if err := s.Service.q.ScanProgress(ctx, gemsdb.ScanProgressParams{ID: scan.ID, Pages: int32(page), Ads: int32(len(seen.ids))}); err != nil {
 			return seen, false, err
 		}
 		if fresh > 0 {
@@ -438,27 +572,29 @@ func (s *Scanner) awaitStored(ctx context.Context, source string, seen map[strin
 const maxGoneShare = 0.5
 
 // minSeenShare: a crawl that saw less than this of what the last complete
-// one did broke off early, whatever its end looked like.
+// one did broke off early, whatever its end looked like. Nor did one get past
+// a part of the feed it saw less than this of.
 const minSeenShare = 0.8
 
-// markGone marks sold the category's listings the scan did not see, and
-// returns them; note says so when it refused to.
-func (s *Scanner) markGone(ctx context.Context, src sources.Source, cat Category, since time.Time, seen map[string]bool) (map[string]bool, string, error) {
+// markGone marks sold the category's listings the scan did not see (only
+// those in among, unless that is nil), and returns them; note says so when it
+// refused to.
+func (s *Scanner) markGone(ctx context.Context, src sources.Source, cat Category, since time.Time, seen crawled, among map[string]bool) (map[string]bool, string, error) {
 	unseen, err := s.Store.UnseenSince(ctx, src.Name(), since)
 	if err != nil {
 		return nil, "", fmt.Errorf("unseen: %w", err)
 	}
 	var gone []events.ListingDiscovered
 	for _, l := range unseen {
-		if cat.Belongs(src, l) && !seen[l.ExternalID] {
+		if cat.Belongs(src, l) && !seen.ids[l.ExternalID] && (among == nil || among[l.ExternalID]) {
 			gone = append(gone, l)
 		}
 	}
 	if len(gone) == 0 {
 		return nil, "", nil
 	}
-	if share := float64(len(gone)) / float64(len(gone)+len(seen)); share > maxGoneShare {
-		return nil, fmt.Sprintf("%d of %d stored listings were missing, too many to be sold; sold ones not updated", len(gone), len(gone)+len(seen)), nil
+	if share := float64(len(gone)) / float64(len(gone)+len(seen.ids)); share > maxGoneShare {
+		return nil, fmt.Sprintf("%d of %d stored listings were missing, too many to be sold; sold ones not updated", len(gone), len(gone)+len(seen.ids)), nil
 	}
 	ids := map[string]bool{}
 	for _, l := range gone {
@@ -584,12 +720,23 @@ func jittered(d time.Duration, jitter float64) time.Duration {
 // the next is rated, so only one is held at a time: a whole category's rows
 // (texts as JSON) are several times its listings and, held together, did
 // not fit the scraper's memory. Readers see the old gems until the commit.
-// rated is how many were rated; unread are the candidates whose ad page was
-// not read yet, best first.
+// Ads that ended since the scan read them (Ended) are left out. rated is how
+// many were rated; unread are the candidates whose ad page was not read yet,
+// best first.
 func (s *Scanner) save(ctx context.Context, scan Scan, items []Item, r Rater) (rated int, unread []int, err error) {
 	type candidate struct {
 		item  int
 		score float64
+	}
+	ended := map[string]bool{}
+	for _, id := range s.endedIDs(scan.Source) {
+		ended[id] = true
+	}
+	for i := range items {
+		if items[i].Active && ended[items[i].Listing.ExternalID] {
+			items[i].Active = false
+			r.Update(i, items[i])
+		}
 	}
 	var cands []candidate
 	err = pgx.BeginFunc(ctx, s.Service.pool, func(tx pgx.Tx) error {
@@ -617,6 +764,12 @@ func (s *Scanner) save(ctx context.Context, scan Scan, items []Item, r Rater) (r
 	})
 	if err != nil {
 		return 0, nil, err
+	}
+	// Those that ended while it saved: Ended did not see the rows yet.
+	if ids := s.endedIDs(scan.Source); len(ids) > len(ended) {
+		if err := s.Service.q.DropGems(ctx, gemsdb.DropGemsParams{Source: scan.Source, Ids: ids}); err != nil {
+			return 0, nil, err
+		}
 	}
 	slices.SortStableFunc(cands, func(a, b candidate) int {
 		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(items[a.item].Listing.ExternalID, items[b.item].Listing.ExternalID))
