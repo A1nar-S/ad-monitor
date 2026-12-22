@@ -147,7 +147,8 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   writer, also reads `listings.details` (group `scraper-ended`, `Scanner.Ended`), and a running scan does not put it
   back. Cards say when a list last showed the ad (`last_seen`), as of the last rating. `q` searches words (all of them) in `gems.search_text` (heading, title, the read text;
   `textutil.Normalize`d). Filter counts are faceted: each choice counts the gems every other filter lets through
-  (`GemFacets`; a choice also ignores the ones it narrows, a make the model). `db.Open` turns Postgres JIT off: it
+  (`GemFacets`; a choice also ignores the ones it narrows, a make the model). A filter whose attr no gem has is hidden, so a
+  scraper that starts recalculates at once (`rerateOnStart`; not after a scan that failed or was cut short). `db.Open` turns Postgres JIT off: it
   spent ~0.5 s compiling the facet query that runs in ~40 ms.
   Scanned-only rows have `seen_by_feed = false`, so alerts behave as if no scan ran.
 - **Gem export** (`gems.Service.Export`, `GET /api/gems/export`, guests too): the finder's gems for a program, hundreds an

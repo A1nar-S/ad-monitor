@@ -943,6 +943,49 @@ func TestScheduleRerates(t *testing.T) {
 	}
 }
 
+// A scraper that starts recalculates what was scanned before, unless the last
+// scan did not end well.
+func TestRerateOnStart(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	site := &fakeSite{pages: [][]events.ListingDiscovered{{thing("a", 9000, "red", 2020)}}}
+	scanner := newScanner(svc, site, newStore(), &pacing{}, 10)
+	names := []string{"site"}
+	queued := func() bool {
+		t.Helper()
+		scanner.rerateOnStart(ctx, names)
+		r, err := svc.q.ClaimScan(ctx, names)
+		if err != nil {
+			return false
+		}
+		if Mode(r.Mode) != Rate {
+			t.Errorf("queued a %q scan", r.Mode)
+		}
+		return true
+	}
+
+	scanner.RerateEvery = time.Hour
+	if queued() {
+		t.Error("queued for a category never scanned")
+	}
+	runScan(t, svc, scanner)
+	scanner.RerateEvery = 0
+	if queued() {
+		t.Error("queued with recalculations off")
+	}
+	scanner.RerateEvery = time.Hour
+	if !queued() {
+		t.Error("not queued at the start")
+	}
+	// The scraper died during that one, and starts again.
+	if _, err := svc.q.InterruptScans(ctx, names); err != nil {
+		t.Fatal(err)
+	}
+	if queued() {
+		t.Error("queued after a scan that was cut short")
+	}
+}
+
 // A full scan runs FullEvery after the last one that got through began, in
 // place of a recalculation; one that failed is tried again, not at once.
 func TestScheduleFull(t *testing.T) {

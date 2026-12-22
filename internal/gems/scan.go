@@ -67,11 +67,11 @@ type Scanner struct {
 	MaxPages  int
 	PollEvery time.Duration
 	// RerateEvery queues a recalculation (Rate) of a category this long
-	// after its last scan finished, so the finder follows what the regular
-	// scraping stores: new and changed ads rated, new candidates' ad pages
-	// read (a removed one is found sold then). Ads sold meanwhile are only
-	// all found by a full scan. Only a category an admin scanned once is
-	// kept up; 0 = never.
+	// after its last scan finished, and when the scanner starts, so the
+	// finder follows what the regular scraping stores: new and changed ads
+	// rated, new candidates' ad pages read (a removed one is found sold
+	// then). Ads sold meanwhile are only all found by a full scan. Only a
+	// category an admin scanned once is kept up; 0 = never.
 	RerateEvery time.Duration
 	// FullEvery queues a full scan of a category this long after the last one
 	// began, so ads that ended, were replaced or changed do not stay in the
@@ -169,6 +169,7 @@ func (s *Scanner) Run(ctx context.Context) {
 	} else if n > 0 {
 		slog.Info("gem scans interrupted by a restart", "scans", n)
 	}
+	s.rerateOnStart(ctx, names)
 	for {
 		r, err := s.Service.q.ClaimScan(ctx, names)
 		switch {
@@ -185,6 +186,31 @@ func (s *Scanner) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(s.PollEvery):
+		}
+	}
+}
+
+// rerateOnStart queues a recalculation of names' categories: a new version
+// may rate by more than the one that rated them, and what its filters ask for
+// is missing until then. Not after a scan that failed or was cut short: one
+// that takes the scraper down would do so again at every start.
+func (s *Scanner) rerateOnStart(ctx context.Context, names []string) {
+	if s.RerateEvery <= 0 {
+		return
+	}
+	for _, name := range names {
+		sc, _ := s.Sources.Lookup(name).(sources.Scannable)
+		for _, cat := range s.Service.cats {
+			if _, ok := sc.ScanScope(cat.ID()); !ok {
+				continue
+			}
+			last, ok, err := s.Service.LatestScan(ctx, name, cat.ID())
+			if err == nil && ok && last.Status == "done" {
+				_, err = s.Service.RequestScan(ctx, name, cat.ID(), Rate)
+			}
+			if err != nil && !errors.Is(err, ErrBusy) && ctx.Err() == nil {
+				slog.Warn("queue gem recalculation", "source", name, "category", cat.ID(), "err", err)
+			}
 		}
 	}
 }
