@@ -22,9 +22,9 @@ patches:
 # newName and digest here for every service when a v* tag is pushed; :local
 # is the k3s.sh images import, used until the first release.
 images:
-  - {name: admon/scraper, newName: ghcr.io/a1nar-s/advertisiment-monitoring/scraper, digest: 'sha256:69588a8a76f2a9ca560ac01b6371d35eec30909bc008b9b6d7435565afbd5bf1'}
-  - {name: admon/ingest, newName: ghcr.io/a1nar-s/advertisiment-monitoring/ingest, digest: 'sha256:335aeed584c5fd166f8de0287ce74cbe549e5424f489f36a9386fac7b2d338b1'}
-  - {name: admon/matcher, newName: ghcr.io/a1nar-s/advertisiment-monitoring/matcher, digest: 'sha256:1396637e1173895cafa20503ff054b457c003eac2a73ffb60c65ef6463209c25'}
-  - {name: admon/notifier, newName: ghcr.io/a1nar-s/advertisiment-monitoring/notifier, digest: 'sha256:cdac832800a80b34ccbe9d45bdfda623a8dd793dc6c3f31a2e75996a45e66603'}
-  - {name: admon/api, newName: ghcr.io/a1nar-s/advertisiment-monitoring/api, digest: 'sha256:ff463efa771277874339dcb47d36c25c37d5c1f2a03743de62cd3d4ba1afd768'}
-  - {name: admon/admin, newName: ghcr.io/a1nar-s/advertisiment-monitoring/admin, digest: 'sha256:310a8e9721559b673c671971e707bf6ac8e329e4c66d32ab2539f610746d78a8'}
+  - {name: admon/scraper, newName: ghcr.io/a1nar-s/advertisiment-monitoring/scraper, digest: 'sha256:8edc1c09331d5c7aa152016a7f5b01d3ff40847efdeb090ffcc37b16d6775d89'}
+  - {name: admon/ingest, newName: ghcr.io/a1nar-s/advertisiment-monitoring/ingest, digest: 'sha256:bd215a885127881d93b0f438a313dc49fe94216e569b404631ca12d41d2d14f5'}
+  - {name: admon/matcher, newName: ghcr.io/a1nar-s/advertisiment-monitoring/matcher, digest: 'sha256:c60809eef5d9f67a67c13e02f2bbcaed6897164e1bec3e5042eafda9b002d121'}
+  - {name: admon/notifier, newName: ghcr.io/a1nar-s/advertisiment-monitoring/notifier, digest: 'sha256:ef115f729107e5dd5e8b86eaa6d52772e8e9b54be177c8b15d1c581f2f1426d4'}
+  - {name: admon/api, newName: ghcr.io/a1nar-s/advertisiment-monitoring/api, digest: 'sha256:12b803f203f7b7d6cbed203ab250df9125928912ce5ef77f908213d675673481'}
+  - {name: admon/admin, newName: ghcr.io/a1nar-s/advertisiment-monitoring/admin, digest: 'sha256:6d488e062236be9abf07ab437bbe06caa0baeeaaed8e4fbd7c7ffc57cea43374'}
