@@ -56,7 +56,7 @@ func gemItems(rows []listings.StoredAd, err error) ([]gems.Item, error) {
 	}
 	out := make([]gems.Item, len(rows))
 	for i, r := range rows {
-		out[i] = gems.Item{Listing: r.Listing, Active: r.Active, Detailed: r.Detailed}
+		out[i] = gems.Item{Listing: r.Listing, Active: r.Active, Detailed: r.Detailed, LastSeen: r.LastSeen}
 	}
 	return out, nil
 }

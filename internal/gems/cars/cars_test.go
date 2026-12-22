@@ -189,12 +189,16 @@ func TestAttrsFromText(t *testing.T) {
 	}
 	a := attrs("Pārdodu savu auto, xDrive. Nobraukums 230 000 km. Rūsa uz arkām, bez TA. Ķēde mainīta, viens īpašnieks.")
 	for k, want := range map[string]any{
-		"seller": "private", "drive": "awd", "mileage_km": 180000.0, "mileage_in_text": 230000.0, "mileage_from_text": nil,
+		"seller": "private", "drive": "awd", "mileage_km": 180000.0, "mileage_in_text": 230000.0, "mileage_conflict": true, "mileage_from_text": nil,
 		"flags": []string{"rust", "no_inspection"}, "pluses": []string{"chain_done", "one_owner"},
 	} {
 		if !reflect.DeepEqual(a[k], want) {
 			t.Errorf("%s = %v, want %v", k, a[k], want)
 		}
+	}
+	// Read, and none mentioned.
+	if a = attrs("Labs auto."); !reflect.DeepEqual(a["flags"], []string{}) || !reflect.DeepEqual(a["pluses"], []string{}) {
+		t.Errorf("flags %v, pluses %v, want none", a["flags"], a["pluses"])
 	}
 	// Nothing said is unknown, never "no".
 	a = attrs("")
@@ -209,7 +213,7 @@ func TestAttrsFromText(t *testing.T) {
 }
 
 // facts are attrs that are shown with a car, but are no filter.
-var facts = []string{"mileage_from_text", "mileage_in_text", "seller", "drive", "flags", "pluses"}
+var facts = []string{"mileage_from_text", "mileage_in_text", "mileage_conflict", "inspection_until", "seller", "drive", "flags", "pluses"}
 
 // Every other attr a rated car carries is one of the Spec's fields, so it can
 // be filtered on and shown.

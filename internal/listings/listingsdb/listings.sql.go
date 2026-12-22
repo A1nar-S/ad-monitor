@@ -349,7 +349,7 @@ func (q *Queries) KnownIDs(ctx context.Context, arg KnownIDsParams) ([]string, e
 const listingsByURL = `-- name: ListingsByURL :many
 SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
        (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
-       (detailed_at IS NOT NULL)::boolean AS detailed
+       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at
 FROM listings WHERE source = $1 AND url = $2
 ORDER BY last_seen_at DESC, id DESC
 `
@@ -374,6 +374,7 @@ type ListingsByURLRow struct {
 	Fingerprint string
 	IsActive    bool
 	Detailed    bool
+	LastSeenAt  pgtype.Timestamptz
 }
 
 // The ads stored at an address, the one seen last first.
@@ -401,6 +402,7 @@ func (q *Queries) ListingsByURL(ctx context.Context, arg ListingsByURLParams) ([
 			&i.Fingerprint,
 			&i.IsActive,
 			&i.Detailed,
+			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -678,7 +680,7 @@ func (q *Queries) StoreScanned(ctx context.Context, arg StoreScannedParams) (boo
 const storedIn = `-- name: StoredIn :many
 SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
        (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
-       (detailed_at IS NOT NULL)::boolean AS detailed
+       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at
 FROM listings
 WHERE source = $1 AND starts_with(location, $2::text) AND price_value IS NOT NULL
 `
@@ -703,6 +705,7 @@ type StoredInRow struct {
 	Fingerprint string
 	IsActive    bool
 	Detailed    bool
+	LastSeenAt  pgtype.Timestamptz
 }
 
 // Every stored ad of a source with a price under a location prefix (cars:
@@ -732,6 +735,7 @@ func (q *Queries) StoredIn(ctx context.Context, arg StoredInParams) ([]StoredInR
 			&i.Fingerprint,
 			&i.IsActive,
 			&i.Detailed,
+			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -746,7 +750,7 @@ func (q *Queries) StoredIn(ctx context.Context, arg StoredInParams) ([]StoredInR
 const storedLike = `-- name: StoredLike :many
 SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
        (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
-       (detailed_at IS NOT NULL)::boolean AS detailed
+       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at
 FROM listings
 WHERE source = $1 AND starts_with(location, $2::text) AND price_value IS NOT NULL
   AND attrs->>'make' = $3::text AND attrs->>'model' = $4::text
@@ -776,6 +780,7 @@ type StoredLikeRow struct {
 	Fingerprint string
 	IsActive    bool
 	Detailed    bool
+	LastSeenAt  pgtype.Timestamptz
 }
 
 // StoredIn, of one make and model: what a single car is compared with.
@@ -808,6 +813,7 @@ func (q *Queries) StoredLike(ctx context.Context, arg StoredLikeParams) ([]Store
 			&i.Fingerprint,
 			&i.IsActive,
 			&i.Detailed,
+			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}

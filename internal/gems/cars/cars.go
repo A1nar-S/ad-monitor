@@ -85,6 +85,9 @@ func (Category) Rater(src sources.Source, items []gems.Item) (gems.Rater, bool) 
 	return r, true
 }
 
+// photosAttr is the attr an ad page's pictures are kept in.
+const photosAttr = "photos"
+
 // peerYears: similar cars are within this many model years.
 const peerYears = 2
 
@@ -157,6 +160,7 @@ func (r *rater) Rate(i int) (gems.Rated, bool) {
 	}
 	text, _ := c.item.Listing.Str(deals.TextAttr)
 	x.Text = strings.Join([]string{x.Heading, c.item.Listing.Title, text}, " ")
+	x.Description, x.Photos = text, deals.Strings(c.item.Listing.Attrs[photosAttr])
 	for _, p := range ratings.Components() {
 		x.Components = append(x.Components, gems.Component{
 			Key: p.Key, X: p.X, Weight: p.Weight, Points: p.Points, Score: deals.DisplayPoints(p.Points, score), Why: p.Why,
@@ -219,7 +223,9 @@ func attrsOf(c deals.Car, l events.ListingDiscovered, r deals.Ratings) map[strin
 	if c.MileageFromText {
 		a["mileage_from_text"] = true
 	}
-	num("mileage_in_text", c.MileageInText) // conflicts with mileage_km
+	if c.MileageInText > 0 {
+		a["mileage_conflict"], a["mileage_in_text"] = true, c.MileageInText
+	}
 	num("engine_l", c.EngineL)
 	str("fuel", string(c.Fuel))
 	str("gearbox", string(c.Gearbox))
@@ -228,15 +234,17 @@ func attrsOf(c deals.Car, l events.ListingDiscovered, r deals.Ratings) map[strin
 		// One that ran out counts as none.
 		a["inspection"] = string(map[bool]deals.Inspection{true: deals.Inspected, false: deals.NotInspected}[i.Valid])
 	}
+	if !c.InspectionUntil.IsZero() {
+		a["inspection_until"] = c.InspectionUntil.Format("2006-01")
+	}
 	region, _ := l.Str("region")
 	str("region", region)
 	str("seller", string(c.Text.Seller))
 	str("drive", string(c.Drive))
-	if fs := c.Text.Flags; len(fs) > 0 {
-		a["flags"] = fs
-	}
-	if ps := c.Text.Pluses; len(ps) > 0 {
-		a["pluses"] = ps
+	// Empty lists: its text was read and mentions none.
+	if text, _ := l.Str(deals.TextAttr); text != "" {
+		a["flags"] = append([]string{}, c.Text.Flags...)
+		a["pluses"] = append([]string{}, c.Text.Pluses...)
 	}
 	return a
 }

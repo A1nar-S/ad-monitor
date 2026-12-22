@@ -22,6 +22,7 @@ type Gems interface {
 	CheckRequest(ctx context.Context, source, category string, mode gems.Mode) error
 	LatestScan(ctx context.Context, source, category string) (gems.Scan, bool, error)
 	List(ctx context.Context, source, category string, q gems.Query) (gems.Page, error)
+	Export(ctx context.Context, source, category string, q gems.ExportQuery) (gems.Export, error)
 	Category(id string) (gems.Category, bool)
 }
 
@@ -43,6 +44,7 @@ func (s *server) routeGems(mux *http.ServeMux) {
 	}
 	mux.Handle("GET /api/gems/sources", s.guestOK(s.gemSources))
 	mux.Handle("GET /api/gems", s.guestOK(s.listGems))
+	mux.Handle("GET /api/gems/export", s.guestOK(s.exportGems))
 	mux.Handle("GET /api/gems/scan", s.guestOK(s.gemScan))
 	if s.GemCheck != nil {
 		mux.Handle("GET /api/gems/check", s.guestOK(s.checkGem))
@@ -211,53 +213,89 @@ const maxGemParam = 1e7
 // maxGemText bounds the words a list is searched for.
 const maxGemText = 200
 
-// listGems: ?source=&category=&buy=&sort=&page=&minPrice=&maxPrice=&detailed=1
-// &q= (words the ad's text must have) &lang= (the reader's language, a two-letter code), and the category's fields: a choice as <key>=value (repeated: any of
+// gemParams reads the query parameters of a list or an export, remembering
+// which it read and what was wrong with one.
+type gemParams struct {
+	v    url.Values
+	read map[string]bool
+	bad  string
+}
+
+func (p *gemParams) values(key string) []string {
+	if p.read == nil {
+		p.read = map[string]bool{}
+	}
+	p.read[key] = true
+	return p.v[key]
+}
+
+func (p *gemParams) get(key string) string {
+	if vs := p.values(key); len(vs) > 0 {
+		return vs[0]
+	}
+	return ""
+}
+
+func (p *gemParams) flag(key string) bool {
+	s := p.get(key)
+	return s == "1" || s == "true"
+}
+
+func (p *gemParams) num(key string) float64 {
+	s := p.get(key)
+	if s == "" || p.bad != "" {
+		return 0
+	}
+	n, err := strconv.ParseFloat(s, 64)
+	if err != nil || !(n >= 0 && n <= maxGemParam) {
+		p.bad = key + " must be a positive number"
+		return 0
+	}
+	return n
+}
+
+// filters: ?buy=&minPrice=&maxPrice=&detailed=1&q= (words the ad's text must
+// have), and the category's fields: a choice as <key>=value (repeated: any of
 // them), a range as <key>_min= and <key>_max=.
+func (p *gemParams) filters(spec gems.Spec) gems.Query {
+	q := gems.Query{
+		Buy: p.get("buy"), MinPrice: p.num("minPrice"), MaxPrice: p.num("maxPrice"), DetailedOnly: p.flag("detailed"),
+		Choices: map[string][]string{}, Ranges: map[string][2]float64{}, Text: p.get("q"),
+	}
+	if len(q.Text) > maxGemText {
+		p.bad = "q is too long"
+	}
+	for _, f := range spec.Fields {
+		switch f.Kind {
+		case gems.Choice:
+			if vs := p.values(f.Key); len(vs) > 0 {
+				q.Choices[f.Key] = vs
+			}
+		case gems.Range:
+			if lo, hi := p.num(f.Key+"_min"), p.num(f.Key+"_max"); lo > 0 || hi > 0 {
+				q.Ranges[f.Key] = [2]float64{lo, hi}
+			}
+		}
+	}
+	return q
+}
+
+// listGems: ?source=&category=&sort=&page=&lang= (the reader's language, a
+// two-letter code), and the filters (gemParams.filters).
 func (s *server) listGems(w http.ResponseWriter, r *http.Request, _ subscriptions.Owner) {
 	v := r.URL.Query()
 	source, cat, ok := s.gemTarget(w, v)
 	if !ok {
 		return
 	}
-	bad := ""
-	num := func(key string) float64 {
-		if v.Get(key) == "" || bad != "" {
-			return 0
-		}
-		n, err := strconv.ParseFloat(v.Get(key), 64)
-		if err != nil || n < 0 || n > maxGemParam {
-			bad = key + " must be a positive number"
-		}
-		return n
-	}
-	q := gems.Query{
-		Buy: v.Get("buy"), Sort: v.Get("sort"),
-		MinPrice: num("minPrice"), MaxPrice: num("maxPrice"), Page: int(num("page")),
-		DetailedOnly: v.Get("detailed") == "1" || v.Get("detailed") == "true",
-		Choices:      map[string][]string{}, Ranges: map[string][2]float64{},
-		Text: v.Get("q"),
-	}
-	if len(q.Text) > maxGemText {
-		bad = "q is too long"
-	}
-	if lang := v.Get("lang"); langCode.MatchString(lang) {
+	p := gemParams{v: v}
+	q := p.filters(cat.Spec())
+	q.Sort, q.Page = p.get("sort"), int(p.num("page"))
+	if lang := p.get("lang"); langCode.MatchString(lang) {
 		q.Lang = lang
 	}
-	for _, f := range cat.Spec().Fields {
-		switch f.Kind {
-		case gems.Choice:
-			if vs := v[f.Key]; len(vs) > 0 {
-				q.Choices[f.Key] = vs
-			}
-		case gems.Range:
-			if lo, hi := num(f.Key+"_min"), num(f.Key+"_max"); lo > 0 || hi > 0 {
-				q.Ranges[f.Key] = [2]float64{lo, hi}
-			}
-		}
-	}
-	if bad != "" {
-		writeError(w, http.StatusBadRequest, bad)
+	if p.bad != "" {
+		writeError(w, http.StatusBadRequest, p.bad)
 		return
 	}
 	out, err := s.Gems.List(r.Context(), source, cat.ID(), q)

@@ -82,7 +82,7 @@ SELECT count(*) FROM listings WHERE source = @source AND external_id = ANY(@ids:
 -- compares with.
 SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
        (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
-       (detailed_at IS NOT NULL)::boolean AS detailed
+       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at
 FROM listings
 WHERE source = @source AND starts_with(location, @location::text) AND price_value IS NOT NULL;
 
@@ -169,7 +169,7 @@ FROM listings WHERE id = @id;
 -- The ads stored at an address, the one seen last first.
 SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
        (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
-       (detailed_at IS NOT NULL)::boolean AS detailed
+       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at
 FROM listings WHERE source = @source AND url = @url
 ORDER BY last_seen_at DESC, id DESC;
 
@@ -177,7 +177,7 @@ ORDER BY last_seen_at DESC, id DESC;
 -- StoredIn, of one make and model: what a single car is compared with.
 SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
        (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
-       (detailed_at IS NOT NULL)::boolean AS detailed
+       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at
 FROM listings
 WHERE source = @source AND starts_with(location, @location::text) AND price_value IS NOT NULL
   AND attrs->>'make' = @make::text AND attrs->>'model' = @model::text

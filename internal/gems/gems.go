@@ -286,6 +286,41 @@ type Facet struct {
 	Count  int    `json:"count"`
 }
 
+// filters are a Query's filters as the SQL takes them.
+type filters struct {
+	choices, ranges []byte // JSON
+	words           []string
+}
+
+// filters checks q's filters against spec: ErrBadQuery for one it lacks.
+func (q Query) filters(spec Spec) (filters, error) {
+	if q.Buy != "" && !slices.Contains(buys, q.Buy) {
+		return filters{}, fmt.Errorf("%w: buy must be one of %v", ErrBadQuery, buys)
+	}
+	choices := map[string][]string{}
+	for k, v := range q.Choices {
+		if f, ok := spec.field(k); !ok || f.Kind != Choice {
+			return filters{}, fmt.Errorf("%w: %q is not a choice", ErrBadQuery, k)
+		}
+		if len(v) > 0 {
+			choices[k] = v
+		}
+	}
+	ranges := map[string][2]float64{}
+	for k, v := range q.Ranges {
+		if f, ok := spec.field(k); !ok || f.Kind != Range {
+			return filters{}, fmt.Errorf("%w: %q is not a range", ErrBadQuery, k)
+		}
+		if v[0] > 0 || v[1] > 0 {
+			ranges[k] = v
+		}
+	}
+	f := filters{words: patterns(q.Text)}
+	f.choices, _ = json.Marshal(choices)
+	f.ranges, _ = json.Marshal(ranges)
+	return f, nil
+}
+
 // List returns one page of the gems of source's category.
 func (s *Service) List(ctx context.Context, source, category string, q Query) (Page, error) {
 	cat, ok := s.Category(category)
@@ -293,8 +328,9 @@ func (s *Service) List(ctx context.Context, source, category string, q Query) (P
 		return Page{}, fmt.Errorf("%w: unknown category %q", ErrBadQuery, category)
 	}
 	spec := cat.Spec()
-	if q.Buy != "" && !slices.Contains(buys, q.Buy) {
-		return Page{}, fmt.Errorf("%w: buy must be one of %v", ErrBadQuery, buys)
+	f, err := q.filters(spec)
+	if err != nil {
+		return Page{}, err
 	}
 	var sortKey string
 	var sortDesc bool
@@ -305,27 +341,7 @@ func (s *Service) List(ctx context.Context, source, category string, q Query) (P
 		}
 		sortKey, sortDesc = spec.Sorts[i].Key, spec.Sorts[i].Desc
 	}
-	choices := map[string][]string{}
-	for k, v := range q.Choices {
-		if f, ok := spec.field(k); !ok || f.Kind != Choice {
-			return Page{}, fmt.Errorf("%w: %q is not a choice", ErrBadQuery, k)
-		}
-		if len(v) > 0 {
-			choices[k] = v
-		}
-	}
-	ranges := map[string][2]float64{}
-	for k, v := range q.Ranges {
-		if f, ok := spec.field(k); !ok || f.Kind != Range {
-			return Page{}, fmt.Errorf("%w: %q is not a range", ErrBadQuery, k)
-		}
-		if v[0] > 0 || v[1] > 0 {
-			ranges[k] = v
-		}
-	}
-	cj, _ := json.Marshal(choices)
-	rj, _ := json.Marshal(ranges)
-	words := patterns(q.Text)
+	cj, rj, words := f.choices, f.ranges, f.words
 	if q.Page < 1 {
 		q.Page = 1
 	}

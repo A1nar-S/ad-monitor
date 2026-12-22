@@ -2,6 +2,7 @@ package gems
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"math"
@@ -91,6 +92,10 @@ func (r *thingRater) Rate(i int) (Rated, bool) {
 	x.PriceDiff = &d
 	text, _ := l.Str("text")
 	x.Text = l.Title + " " + text
+	x.Description = text
+	if ps, ok := l.Attrs["photos"].([]string); ok {
+		x.Photos = ps
+	}
 	x.Components = []Component{{Key: "price", X: -d, Weight: 3, Points: -3 * d, Why: "priced"}}
 	x.Fields = []events.Field{{Name: "Price", Value: "fine"}}
 	x.Translations = map[string]Text{"lv": {Overall: "labi", Fields: []events.Field{{Name: "Cena", Value: "laba"}},
@@ -479,6 +484,143 @@ func cheapThings(n int) []events.ListingDiscovered {
 }
 
 // A site pushing back on ad pages is given longer pauses, then left alone.
+func TestExport(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	store := newStore()
+	seen := time.Date(2026, 12, 20, 10, 30, 0, 0, time.UTC)
+	add := func(id string, price float64, colour string, more map[string]any) {
+		l := thing(id, price, colour, 2015)
+		l.Feed, l.ImageURL = "things/sell", "https://i/"+id+".t.jpg"
+		maps.Copy(l.Attrs, more)
+		store.ads[id] = &Item{Listing: l, Active: true, Detailed: more != nil, LastSeen: seen}
+	}
+	for i := range 7 {
+		add("10"+strconv.Itoa(i), 5000+float64(i)*1000, map[bool]string{true: "red", false: "blue"}[i%2 == 0], nil)
+	}
+	add("200", 11000, "red", map[string]any{"text": "Labs, zvanīt 29123456, a@b.lv, VIN WAUZZZ4F8BN012345, AB-1234. Nobraukums 297 746 km",
+		"photos": []string{"https://i/1.800.jpg", "https://i/2.800.jpg"}})
+	rate := func(id int64) {
+		t.Helper()
+		items, _ := store.Stored(ctx, "", "things/")
+		r, _ := things{}.Rater(nil, items)
+		if _, _, err := (&Scanner{Service: svc}).save(ctx, Scan{ID: id, Source: "site", Category: "things"}, items, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rate(1)
+
+	type item struct {
+		ID, Colour, Text string
+		Price, Year      float64
+		PriceDiff        *float64 `json:"price_diff"`
+		Score            int
+		Detailed         bool
+		Photos           []string
+		LastSeen         time.Time `json:"last_seen"`
+		Overall          any
+	}
+	export := func(q ExportQuery) (Export, []item) {
+		t.Helper()
+		if q.Limit == 0 {
+			q.Limit = DefaultExportLimit
+		}
+		e, err := svc.Export(ctx, "site", "things", q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var items []item
+		for _, raw := range e.Items {
+			var x item
+			if err := json.Unmarshal(raw, &x); err != nil {
+				t.Fatal(err)
+			}
+			items = append(items, x)
+		}
+		return e, items
+	}
+
+	e, items := export(ExportQuery{})
+	if e.Total != 8 || len(items) != 8 || e.NextCursor != nil {
+		t.Fatalf("all: %d of %d, next %v", len(items), e.Total, e.NextCursor)
+	}
+	x := items[0] // the newest: by ID
+	if x.ID != "200" || x.Colour != "red" || x.Year != 2015 || x.Price != 11000 || x.PriceDiff == nil || *x.PriceDiff != 0.1 || !x.Detailed ||
+		x.Score != 45 || len(x.Photos) != 2 || !x.LastSeen.Equal(seen) || x.Text != "" || x.Overall != nil {
+		t.Errorf("item = %+v", x)
+	}
+	if ps := items[1].Photos; len(ps) != 1 || ps[0] != "https://i/106.t.jpg" {
+		t.Errorf("photos before the ad page is read = %v, want the list's", ps)
+	}
+
+	// With the text, without contact details.
+	_, items = export(ExportQuery{WithText: true})
+	for _, secret := range []string{"29123456", "a@b.lv", "WAUZZZ", "1234"} {
+		if strings.Contains(items[0].Text, secret) {
+			t.Errorf("text %q gives %q away", items[0].Text, secret)
+		}
+	}
+	if !strings.Contains(items[0].Text, "Nobraukums 297 746 km") {
+		t.Errorf("text = %q", items[0].Text)
+	}
+
+	// The list's filters.
+	e, items = export(ExportQuery{Query: Query{Choices: map[string][]string{"colour": {"red"}}, MaxPrice: 9000}, Limit: 2})
+	if e.Total != 3 || len(items) != 2 || items[0].ID != "104" || items[1].ID != "102" || e.NextCursor == nil {
+		t.Errorf("red up to 9000: %+v, %d in all", items, e.Total)
+	}
+
+	// Part by part: each once, though the gems are rated again (and one is
+	// new, one gone) in between.
+	var ids []string
+	cursor := ""
+	for n := 0; ; n++ {
+		e, items = export(ExportQuery{Limit: 3, Cursor: cursor})
+		for _, x := range items {
+			ids = append(ids, x.ID)
+		}
+		if e.NextCursor == nil {
+			break
+		}
+		if cursor = *e.NextCursor; n == 0 {
+			add("300", 1000, "red", nil)
+			delete(store.ads, "101")
+			rate(2)
+		}
+	}
+	if want := []string{"200", "106", "105", "104", "103", "102", "100"}; !slices.Equal(ids, want) {
+		t.Errorf("in parts: %v, want %v", ids, want)
+	}
+
+	// A response is capped: the rest is left to the next one.
+	for i := range 5 {
+		add("40"+strconv.Itoa(i), 5000, "green", map[string]any{"text": strings.Repeat("ļoti labs ", 60000)})
+	}
+	rate(3)
+	green := ExportQuery{Query: Query{Choices: map[string][]string{"colour": {"green"}}}, WithText: true}
+	e, items = export(green)
+	if len(items) != 3 || e.NextCursor == nil || *e.NextCursor != "402" {
+		t.Errorf("capped: %d of 5, next %v", len(items), e.NextCursor)
+	} else {
+		green.Cursor = *e.NextCursor
+		if _, items = export(green); len(items) != 2 || items[0].ID != "401" {
+			t.Errorf("after the cap: %d", len(items))
+		}
+	}
+
+	for name, q := range map[string]ExportQuery{
+		"no limit": {}, "too many": {Limit: MaxExportLimit + 1}, "cursor": {Limit: 1, Cursor: "\x00"},
+		"filter": {Limit: 1, Query: Query{Choices: map[string][]string{"weight": {"x"}}}},
+	} {
+		if _, err := svc.Export(ctx, "site", "things", q); !errors.Is(err, ErrBadQuery) {
+			t.Errorf("%s: err = %v, want ErrBadQuery", name, err)
+		}
+	}
+	if _, err := svc.Export(ctx, "site", "flats", ExportQuery{Limit: 1}); !errors.Is(err, ErrBadQuery) {
+		t.Errorf("unknown category: %v", err)
+	}
+}
+
 func TestScanBacksOff(t *testing.T) {
 	svc := newTestService(t)
 	site := &fakeSite{pages: [][]events.ListingDiscovered{cheapThings(8)}, enrichErr: statusErr(429)}

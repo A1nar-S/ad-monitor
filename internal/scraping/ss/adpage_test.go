@@ -66,14 +66,15 @@ func TestEnrichForgetsAnEarlierRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bare := strings.NewReplacer("Vieta:", "Cits:", `id="tdo_1716"`, "").Replace(string(page))
+	l.Attrs[PhotosAttr] = []any{"https://i.ss.com/old.jpg"}
+	bare := strings.NewReplacer("Vieta:", "Cits:", `id="tdo_1716"`, "", "pic_dv_thumbnail", "").Replace(string(page))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(bare)) }))
 	defer srv.Close()
 	got, err := NewClient(time.Second).WithBaseURL(srv.URL).Enrich(context.Background(), l)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for k, want := range map[string]any{"mileage_km": 197000.0, "year": 2017.0, "fuel": "Dīzelis", "gearbox": "Automāts", "region": nil, "seats": nil,
+	for k, want := range map[string]any{"mileage_km": 197000.0, "year": 2017.0, "fuel": "Dīzelis", "gearbox": "Automāts", "region": nil, "seats": nil, PhotosAttr: nil,
 		"house_type": "kept: not a car's"} {
 		if got.Attrs[k] != want {
 			t.Errorf("%s = %v, want %v", k, got.Attrs[k], want)

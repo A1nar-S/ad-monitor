@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -51,7 +52,7 @@ func (c *Client) Enrich(ctx context.Context, l events.ListingDiscovered) (events
 		out.Attrs[k] = v
 	}
 	// l may carry an earlier read: what the page no longer says goes.
-	for _, k := range append(cb.AdKeys(), TextAttr, InspectionUntilAttr, seatsAttr) {
+	for _, k := range append(cb.AdKeys(), TextAttr, InspectionUntilAttr, seatsAttr, PhotosAttr) {
 		delete(out.Attrs, k)
 	}
 	for k, v := range attrs {
@@ -75,6 +76,13 @@ func (c *Client) adURL(u string) string {
 const InspectionUntilAttr = "inspection_until"
 
 const seatsAttr = "seats"
+
+// PhotosAttr are the addresses of a car's pictures, full size, read from its
+// ad page.
+const PhotosAttr = "photos"
+
+// maxPhotos is more than the site lets an ad have.
+const maxPhotos = 60
 
 var (
 	inspectionRe = regexp.MustCompile(`\d{2}\.\d{4}`)
@@ -153,6 +161,9 @@ func (p adPage) attrs(cb *Codebook) map[string]any {
 	if n, err := strconv.Atoi(strings.Fields(cell("1716") + " x")[0]); err == nil {
 		attrs[seatsAttr] = float64(n)
 	}
+	if ps := photos(doc); len(ps) > 0 {
+		attrs[PhotosAttr] = ps
+	}
 	if d := description(doc); d != "" {
 		attrs[TextAttr] = d
 	}
@@ -177,6 +188,18 @@ func (p adPage) attrs(cb *Codebook) map[string]any {
 		}
 	}
 	return attrs
+}
+
+// photos are the addresses of the ad's pictures, full size, in its order.
+func photos(doc *goquery.Document) []any {
+	var out []any
+	doc.Find("div.pic_dv_thumbnail a").EachWithBreak(func(_ int, s *goquery.Selection) bool {
+		if u := absolute(attr(s, "href")); strings.HasPrefix(u, "https://") && !slices.Contains(out, any(u)) {
+			out = append(out, u)
+		}
+		return len(out) < maxPhotos
+	})
+	return out
 }
 
 // maxText caps the description kept for keyword search.

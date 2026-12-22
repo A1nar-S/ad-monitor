@@ -31,6 +31,9 @@ type Gem struct {
 	Lines        []byte
 	Translations []byte
 	SearchText   string
+	Photos       []byte
+	Description  string
+	LastSeen     pgtype.Timestamptz
 }
 
 type GemScan struct {

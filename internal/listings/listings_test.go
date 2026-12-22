@@ -393,8 +393,12 @@ func TestStoredLike(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if ads, err := svc.StoredLike(ctx, "ss.com", "transport/cars/", "Audi", "A4"); err != nil || len(ads) != 2 {
-		t.Errorf("like A4 = %+v (err %v), want 2", ads, err)
+	ads, err := svc.StoredLike(ctx, "ss.com", "transport/cars/", "Audi", "A4")
+	if err != nil || len(ads) != 2 {
+		t.Fatalf("like A4 = %+v (err %v), want 2", ads, err)
+	}
+	if ago := time.Since(ads[0].LastSeen); ago < -time.Minute || ago > time.Minute {
+		t.Errorf("last seen %v, want now", ads[0].LastSeen)
 	}
 }
 

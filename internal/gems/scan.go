@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/gems/gemsdb"
@@ -641,6 +642,7 @@ func row(scan Scan, it Item, x Rated) gemsdb.InsertGemParams {
 	if math.IsInf(score, -1) || math.IsNaN(score) {
 		score = -1e9 // Postgres takes -Infinity, but JSON and sorting are simpler without
 	}
+	photos, _ := json.Marshal(nonNil(x.Photos))
 	return gemsdb.InsertGemParams{
 		Source: l.Source, Category: scan.Category, ExternalID: l.ExternalID, ScanID: scan.ID,
 		Title: l.Title, Url: l.URL, ImageUrl: l.ImageURL, Price: l.Price, PriceValue: *l.PriceValue,
@@ -648,6 +650,8 @@ func row(scan Scan, it Item, x Rated) gemsdb.InsertGemParams {
 		Heading: x.Heading, Overall: x.Overall, Fields: fields, Components: components,
 		Detailed: it.Detailed, Attrs: attrs, Lines: lines, Translations: translations,
 		SearchText: textutil.Normalize(clean(x.Text)),
+		Photos:     photos, Description: clean(x.Description),
+		LastSeen: pgtype.Timestamptz{Time: it.LastSeen, Valid: !it.LastSeen.IsZero()},
 	}
 }
 

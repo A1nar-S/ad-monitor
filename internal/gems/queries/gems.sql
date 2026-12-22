@@ -73,10 +73,10 @@ DELETE FROM gems WHERE source = @source AND category = @category;
 -- name: InsertGem :exec
 INSERT INTO gems (source, category, external_id, scan_id, title, url, image_url, price, price_value, buy, score,
                   display_score, price_diff, heading, overall, fields, components, detailed, attrs, lines, translations,
-                  search_text)
+                  search_text, photos, description, last_seen)
 VALUES (@source, @category, @external_id, @scan_id, @title, @url, @image_url, @price, @price_value, @buy, @score,
         @display_score, sqlc.narg(price_diff), @heading, @overall, @fields, @components, @detailed, @attrs, @lines, @translations,
-        @search_text);
+        @search_text, @photos, @description, sqlc.narg(last_seen));
 
 -- name: ListGems :many
 -- One page of rated listings, best first unless asked otherwise. Empty
@@ -105,6 +105,30 @@ ORDER BY
   CASE WHEN @sort_key::text <> '' AND @sort_desc::boolean THEN NULLIF((attrs->>(@sort_key::text))::float8, 0) END DESC NULLS LAST,
   score DESC, price_value ASC, external_id
 LIMIT @lim OFFSET @off;
+
+-- name: ExportGems :many
+-- ListGems for programs: only what the export gives, by listing ID, which no
+-- scan changes, from the one before @before on. Keep the filters in step
+-- with CountGems.
+SELECT external_id, url, image_url, price_value, price_diff, display_score, detailed, attrs, photos, last_seen,
+       (CASE WHEN @with_text::boolean THEN description ELSE '' END)::text AS description
+FROM gems
+WHERE source = @source AND category = @category
+  AND (@before::text = '' OR external_id < @before::text)
+  AND (@buy::text = '' OR buy = @buy::text)
+  AND (@min_price::float8 = 0 OR price_value >= @min_price::float8)
+  AND (@max_price::float8 = 0 OR price_value <= @max_price::float8)
+  AND (NOT @detailed_only::boolean OR detailed)
+  AND search_text LIKE ALL(@words::text[])
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@choices::jsonb) c
+      WHERE NOT COALESCE(c.value ? (attrs->>c.key), FALSE))
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@ranges::jsonb) r
+      WHERE (r.value->>0)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) < (r.value->>0)::float8
+         OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+ORDER BY external_id DESC
+LIMIT @lim;
 
 -- name: CountGems :one
 SELECT count(*) FROM gems

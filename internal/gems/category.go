@@ -1,6 +1,8 @@
 package gems
 
 import (
+	"time"
+
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/sources"
 )
@@ -29,7 +31,8 @@ type Category interface {
 type Item struct {
 	Listing  events.ListingDiscovered // ad-page details merged into Attrs
 	Active   bool
-	Detailed bool // its ad page was read
+	Detailed bool      // its ad page was read
+	LastSeen time.Time // when the source last listed it; zero = not known
 }
 
 // Rater rates one scan's items, one at a time: a verdict's texts are many,
@@ -66,6 +69,10 @@ type Rated struct {
 	// Text is what people search words in, in whatever language the listing
 	// is written; normalized when stored.
 	Text string
+	// Description is the listing's full text as written, Photos the addresses
+	// of its pictures, for the export; both only once its ad page was read.
+	Description string
+	Photos      []string
 	// Translations are Overall, Fields and the components' Why in other
 	// languages than English, by language code ("lv").
 	Translations map[string]Text

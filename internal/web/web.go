@@ -85,6 +85,7 @@ type server struct {
 
 	checking checkLimiter
 	checks   checkCache
+	exports  exportLimiter
 }
 
 type ctxKey struct{}

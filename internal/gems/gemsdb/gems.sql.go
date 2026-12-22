@@ -147,6 +147,105 @@ func (q *Queries) DetailedCount(ctx context.Context, arg DetailedCountParams) (D
 	return i, err
 }
 
+const exportGems = `-- name: ExportGems :many
+SELECT external_id, url, image_url, price_value, price_diff, display_score, detailed, attrs, photos, last_seen,
+       (CASE WHEN $1::boolean THEN description ELSE '' END)::text AS description
+FROM gems
+WHERE source = $2 AND category = $3
+  AND ($4::text = '' OR external_id < $4::text)
+  AND ($5::text = '' OR buy = $5::text)
+  AND ($6::float8 = 0 OR price_value >= $6::float8)
+  AND ($7::float8 = 0 OR price_value <= $7::float8)
+  AND (NOT $8::boolean OR detailed)
+  AND search_text LIKE ALL($9::text[])
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($10::jsonb) c
+      WHERE NOT COALESCE(c.value ? (attrs->>c.key), FALSE))
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($11::jsonb) r
+      WHERE (r.value->>0)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) < (r.value->>0)::float8
+         OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+ORDER BY external_id DESC
+LIMIT $12
+`
+
+type ExportGemsParams struct {
+	WithText     bool
+	Source       string
+	Category     string
+	Before       string
+	Buy          string
+	MinPrice     float64
+	MaxPrice     float64
+	DetailedOnly bool
+	Words        []string
+	Choices      []byte
+	Ranges       []byte
+	Lim          int32
+}
+
+type ExportGemsRow struct {
+	ExternalID   string
+	Url          string
+	ImageUrl     string
+	PriceValue   float64
+	PriceDiff    *float64
+	DisplayScore int32
+	Detailed     bool
+	Attrs        []byte
+	Photos       []byte
+	LastSeen     pgtype.Timestamptz
+	Description  string
+}
+
+// ListGems for programs: only what the export gives, by listing ID, which no
+// scan changes, from the one before @before on. Keep the filters in step
+// with CountGems.
+func (q *Queries) ExportGems(ctx context.Context, arg ExportGemsParams) ([]ExportGemsRow, error) {
+	rows, err := q.db.Query(ctx, exportGems,
+		arg.WithText,
+		arg.Source,
+		arg.Category,
+		arg.Before,
+		arg.Buy,
+		arg.MinPrice,
+		arg.MaxPrice,
+		arg.DetailedOnly,
+		arg.Words,
+		arg.Choices,
+		arg.Ranges,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExportGemsRow
+	for rows.Next() {
+		var i ExportGemsRow
+		if err := rows.Scan(
+			&i.ExternalID,
+			&i.Url,
+			&i.ImageUrl,
+			&i.PriceValue,
+			&i.PriceDiff,
+			&i.DisplayScore,
+			&i.Detailed,
+			&i.Attrs,
+			&i.Photos,
+			&i.LastSeen,
+			&i.Description,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const finishScan = `-- name: FinishScan :exec
 UPDATE gem_scans SET status = $1, finished_at = now(), gone = $2, rated = $3, error = $4,
     complete = $5, note = $6
@@ -328,10 +427,10 @@ func (q *Queries) GemFacets(ctx context.Context, arg GemFacetsParams) ([]GemFace
 const insertGem = `-- name: InsertGem :exec
 INSERT INTO gems (source, category, external_id, scan_id, title, url, image_url, price, price_value, buy, score,
                   display_score, price_diff, heading, overall, fields, components, detailed, attrs, lines, translations,
-                  search_text)
+                  search_text, photos, description, last_seen)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
         $12, $13, $14, $15, $16, $17, $18, $19, $20, $21,
-        $22)
+        $22, $23, $24, $25)
 `
 
 type InsertGemParams struct {
@@ -357,6 +456,9 @@ type InsertGemParams struct {
 	Lines        []byte
 	Translations []byte
 	SearchText   string
+	Photos       []byte
+	Description  string
+	LastSeen     pgtype.Timestamptz
 }
 
 func (q *Queries) InsertGem(ctx context.Context, arg InsertGemParams) error {
@@ -383,6 +485,9 @@ func (q *Queries) InsertGem(ctx context.Context, arg InsertGemParams) error {
 		arg.Lines,
 		arg.Translations,
 		arg.SearchText,
+		arg.Photos,
+		arg.Description,
+		arg.LastSeen,
 	)
 	return err
 }
@@ -469,7 +574,7 @@ func (q *Queries) LatestScan(ctx context.Context, arg LatestScanParams) (GemScan
 }
 
 const listGems = `-- name: ListGems :many
-SELECT source, external_id, scan_id, title, url, image_url, price, price_value, buy, score, overall, fields, detailed, display_score, price_diff, components, category, heading, attrs, lines, translations, search_text FROM gems
+SELECT source, external_id, scan_id, title, url, image_url, price, price_value, buy, score, overall, fields, detailed, display_score, price_diff, components, category, heading, attrs, lines, translations, search_text, photos, description, last_seen FROM gems
 WHERE source = $1 AND category = $2
   AND ($3::text = '' OR buy = $3::text)
   AND ($4::float8 = 0 OR price_value >= $4::float8)
@@ -561,6 +666,9 @@ func (q *Queries) ListGems(ctx context.Context, arg ListGemsParams) ([]Gem, erro
 			&i.Lines,
 			&i.Translations,
 			&i.SearchText,
+			&i.Photos,
+			&i.Description,
+			&i.LastSeen,
 		); err != nil {
 			return nil, err
 		}

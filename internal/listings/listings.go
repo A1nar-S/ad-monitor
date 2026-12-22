@@ -431,6 +431,7 @@ type StoredAd struct {
 	Listing  events.ListingDiscovered
 	Active   bool
 	Detailed bool // its ad page was read
+	LastSeen time.Time
 }
 
 // StoredIn returns every stored ad of source with a price whose Location
@@ -468,7 +469,7 @@ func storedAds[R any](source string, rows []R, as func(R) listingsdb.StoredInRow
 		r := as(row)
 		l := fromRow(source, r.ExternalID, r.Feed, r.Title, r.Url, r.Location, r.Price, r.PriceValue, r.ImageUrl, r.Attrs, r.PostedAt)
 		l.Fingerprint = r.Fingerprint
-		out[i] = StoredAd{ID: r.ID, Listing: l, Active: r.IsActive, Detailed: r.Detailed}
+		out[i] = StoredAd{ID: r.ID, Listing: l, Active: r.IsActive, Detailed: r.Detailed, LastSeen: r.LastSeenAt.Time}
 	}
 	return out
 }

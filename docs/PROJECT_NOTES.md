@@ -141,6 +141,16 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   (`GemFacets`; a choice also ignores the ones it narrows, a make the model). `db.Open` turns Postgres JIT off: it
   spent ~0.5 s compiling the facet query that runs in ~40 ms.
   Scanned-only rows have `seen_by_feed = false`, so alerts behave as if no scan ran.
+- **Gem export** (`gems.Service.Export`, `GET /api/gems/export`, guests too): the finder's gems for a program, hundreds an
+  answer: the category's attrs flat (unknown left out) with id, url, price, price_diff, score, detailed, photos and
+  last_seen; no verdict texts, translations or facets. The filters are `/api/gems`' own (`gemParams.filters`, `Query.filters`);
+  `limit` (200, at most 500), `text=1` adds the description without phones, e-mails, VINs and plates (`redact.go`: plain
+  rules, so it takes out too much rather than too little). Parts go by listing ID, newest first, from `cursor` (the last
+  answer's `next_cursor`): scans rewrite the scores every hour, so an order by them would repeat gems. An answer stops
+  at 2 MB. An unknown parameter is a 400, as a misspelt filter would give everything. Guests together get 20 at once,
+  then one per 3 s. `flags`/`pluses` are `[]` when the text was read and mentions none, missing when it was not read.
+  Photos (`attrs["photos"]`) are kept since an ad's page is read for them; ads read before have the list's one until
+  their page is read again. It reads the database only.
 - **Check a listing** (`gems.Checker`, `GET /api/gems/check?url=`, the dashboard's page `/check`, also `/msg/…`: swap the
   domain in an ss.com link; guests too): reads the ad's page now (`sources.AdReader`) and rates it as the finder would,
   against the stored ads of its make and model. It says when the ad ended or its link was another ad, and reports those

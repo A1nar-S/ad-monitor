@@ -194,6 +194,10 @@ func TestParseAdPage(t *testing.T) {
 	if attrs[InspectionUntilAttr] != "2027-02" {
 		t.Errorf("inspection until %v, want 2027-02", attrs[InspectionUntilAttr])
 	}
+	ps, _ := attrs[PhotosAttr].([]any)
+	if len(ps) != 22 || ps[0] != "https://i.ss.com/gallery/8/1561/390157/peugeot-508-78031273.800.jpg" {
+		t.Errorf("%d photos: %v", len(ps), ps)
+	}
 	eq, _ := attrs["equipment"].([]any)
 	if !containsAny(eq, "Kondicionieris") || containsAny(eq, "Atpakaļskata kamera") {
 		t.Errorf("equipment = %v (bold items only)", eq)

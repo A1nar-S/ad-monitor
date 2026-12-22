@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -17,6 +18,8 @@ type fakeGems struct {
 	category string
 	mode     gems.Mode
 	query    gems.Query
+	export   gems.ExportQuery
+	exports  int
 }
 
 func (f *fakeGems) CheckRequest(context.Context, string, string, gems.Mode) error {
@@ -40,6 +43,14 @@ func (f *fakeGems) List(_ context.Context, _, category string, q gems.Query) (ge
 	}
 	f.category, f.query = category, q
 	return gems.Page{Items: []gems.Gem{{ExternalID: "1", Buy: "good"}}, Total: 1, Page: 1, PageSize: gems.PageSize}, nil
+}
+func (f *fakeGems) Export(_ context.Context, _, category string, q gems.ExportQuery) (gems.Export, error) {
+	if q.Limit > gems.MaxExportLimit {
+		return gems.Export{}, gems.ErrBadQuery
+	}
+	f.category, f.export = category, q
+	f.exports++
+	return gems.Export{Items: []json.RawMessage{json.RawMessage(`{"id":"1"}`)}, Total: 1}, nil
 }
 func (*fakeGems) Category(id string) (gems.Category, bool) {
 	if id == "cars" {
