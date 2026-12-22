@@ -609,8 +609,9 @@ const created = computed(() =>
               v-if="preview && preview.inScope"
               href="#preview"
               class="mr-1 font-medium text-brand-700 tabular-nums hover:underline"
-              >{{ t('editor.collectedMatch', { n: preview.matched }) }}</a
-            ><span v-if="preview && preview.inScope" class="mr-1 text-gray-400"
+              >{{ t('editor.collectedMatch', { n: preview.matched }) }}</a><span
+              v-if="preview && preview.inScope"
+              class="mr-1 text-gray-400"
               >·</span
             >
             <span v-if="!preview?.inScope" class="text-gray-500">{{
