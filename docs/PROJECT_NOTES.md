@@ -141,6 +141,8 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   marks sold what it got past: the feed goes by when an ad was last posted or renewed, so ads not renewed since the last
   complete scan keep its order (`gem_feed_order`), and once the crawl's last page is in that order an ad from above it
   that was not seen has ended (`passed` in `scan.go`; when in doubt, nothing). It asks the site for nothing more.
+  An ad renewed while a scan runs jumps to the top, behind its back, so a crawl that did not fail then reads the top
+  pages again until it meets those that were first when it began, at most 10 (`rereadTop`), at the scan's own pace.
   An ad found ended by anyone (a checked listing, an alert, a scan) leaves `gems` at once: the scraper, their only
   writer, also reads `listings.details` (group `scraper-ended`, `Scanner.Ended`), and a running scan does not put it
   back. Cards say when a list last showed the ad (`last_seen`), as of the last rating. `q` searches words (all of them) in `gems.search_text` (heading, title, the read text;

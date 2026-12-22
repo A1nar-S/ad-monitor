@@ -584,12 +584,13 @@ func TestCarsPipeline(t *testing.T) {
 	if err := (publisher{producer, common}).adPage(ctx, events.AdPageRead{Listing: events.ListingDiscovered{Source: "ss.com", ExternalID: "58218253"}, Gone: true}); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, 30*time.Second, "the ended ad gone from the finder and marked", func() bool {
+	onlyOther := func() bool {
 		var left string
-		var active bool
-		err := pool.QueryRow(ctx, `SELECT (SELECT string_agg(external_id, ',') FROM gems), (SELECT is_active FROM listings WHERE external_id = '58218253')`).Scan(&left, &active)
-		return err == nil && left == "58186104" && !active
-	})
+		err := pool.QueryRow(ctx, `SELECT string_agg(external_id, ',') FROM gems`).Scan(&left)
+		return err == nil && left == "58186104"
+	}
+	eventually(t, 30*time.Second, "the ended ad gone from the finder", onlyOther)
+	consistently(t, time.Second, "it stays out, and the other in", onlyOther)
 	// 3. A new cheap Opel: no search needs its ad page (the Peugeot search
 	// already fails on make), but its alert rates it, so it is read once.
 	site.addAd(allCarsFeed, "58269130", "99100002")

@@ -425,8 +425,9 @@ const passedTail = 30
 // crawl is among them, what stood above its last page was either renewed
 // (and seen higher up) or passed. It is among them when its last page is in
 // the old order and nearly all that stood above were seen; if not, nothing
-// is certain and passed is nil. A listing renewed while the crawl runs can
-// slip by it, as it can by a complete one; the next to see it lists it again.
+// is certain and passed is nil. A crawl that failed did not read the top
+// again (rereadTop), so a listing renewed meanwhile can pass for sold; the
+// next to see it lists it again.
 func passed(last []string, seen crawled) map[string]bool {
 	rank := make(map[string]int, len(last))
 	for i, id := range last {
@@ -478,11 +479,13 @@ type crawled struct {
 // returns what it saw. complete is false when it stopped at MaxPages
 // rather than at the end of the feed: past the last page a site shows
 // nothing, or a page again. Two such pages in a row are the end; a single
-// one may be the site's hiccup.
+// one may be the site's hiccup. Either way it then reads the top again
+// (rereadTop).
 func (s *Scanner) crawl(ctx context.Context, scan Scan, src sources.Source, feed string) (seen crawled, complete bool, err error) {
 	seen.ids = map[string]bool{}
-	stale := 0 // pages in a row with nothing new
-	for page := 1; page <= s.MaxPages; page++ {
+	stale := 0           // pages in a row with nothing new
+	pages, first := 0, 0 // read, and how many listings the first one had
+	for page := 1; page <= s.MaxPages && !complete; page++ {
 		ls, err := s.listPage(ctx, src, feed, page)
 		if err != nil {
 			return seen, false, fmt.Errorf("page %d: %w", page, err)
@@ -506,13 +509,76 @@ func (s *Scanner) crawl(ctx context.Context, scan Scan, src sources.Source, feed
 		if err := s.Service.q.ScanProgress(ctx, gemsdb.ScanProgressParams{ID: scan.ID, Pages: int32(page), Ads: int32(len(seen.ids))}); err != nil {
 			return seen, false, err
 		}
+		if pages = page; page == 1 {
+			first = fresh
+		}
 		if fresh > 0 {
 			stale = 0
 		} else if stale++; stale == 2 {
-			return seen, true, nil
+			complete = true
 		}
 	}
-	return seen, false, nil
+	if err := s.rereadTop(ctx, scan, src, feed, pages, first, &seen); err != nil {
+		return seen, false, err
+	}
+	return seen, complete, nil
+}
+
+// maxTopPages caps the list pages rereadTop reads.
+const maxTopPages = 10
+
+// rereadTop reads the feed's first pages again after a crawl of pages pages.
+// A listing renewed while the crawl was above it moved to the top, where the
+// crawl had been, and would pass for sold. All renewed since stand above what
+// was first when the crawl began, so it stops once half of the first page's
+// listings (first of them) came by: some may be sold or renewed themselves.
+// seen gains the ones missed, and its order those renewed on top. A site that
+// does not answer now does not undo the crawl; err is only ctx's, or a
+// failure to keep what was read.
+func (s *Scanner) rereadTop(ctx context.Context, scan Scan, src sources.Source, feed string, pages, first int, seen *crawled) error {
+	was := map[string]bool{} // the first page's
+	for _, id := range seen.order[:first] {
+		was[id] = true
+	}
+	top := crawled{ids: map[string]bool{}}
+	found, missed := 0, 0
+	for page := 1; page <= maxTopPages && 2*found < first; page++ {
+		ls, err := s.listPage(ctx, src, feed, page)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			slog.Warn("gem scan: the top could not be read again", "id", scan.ID, "page", page, "err", err)
+			break
+		}
+		for _, l := range ls {
+			if top.ids[l.ExternalID] {
+				continue
+			}
+			top.ids[l.ExternalID] = true
+			top.order = append(top.order, l.ExternalID)
+			if was[l.ExternalID] {
+				found++
+			}
+			if seen.ids[l.ExternalID] {
+				continue
+			}
+			seen.ids[l.ExternalID] = true
+			missed++
+			l.Feed, l.Scanned = feed, true
+			if err := s.Keep(ctx, l); err != nil {
+				return fmt.Errorf("keep %s: %w", l.ExternalID, err)
+			}
+		}
+		pages++
+		if err := s.Service.q.ScanProgress(ctx, gemsdb.ScanProgressParams{ID: scan.ID, Pages: int32(pages), Ads: int32(len(seen.ids))}); err != nil {
+			return err
+		}
+	}
+	slog.Info("gem scan: read the top again", "id", scan.ID, "listings", len(top.order), "missed", missed, "reached", 2*found >= first)
+	rest := slices.DeleteFunc(seen.order, func(id string) bool { return top.ids[id] })
+	seen.order = append(top.order, rest...)
+	return nil
 }
 
 // listPage reads one list page, trying again after a pause when it fails: a

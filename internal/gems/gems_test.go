@@ -306,8 +306,8 @@ func TestScan(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("latest: %v %v", ok, err)
 	}
-	if scan.Status != "done" || scan.Category != "things" || scan.Pages != 4 || scan.Ads != 5 || scan.Gone != 1 || scan.Rated != 5 {
-		t.Errorf("scan = %+v, want done after 4 pages (two repeats), 5 ads, 1 gone, 5 rated", scan)
+	if scan.Status != "done" || scan.Category != "things" || scan.Pages != 5 || scan.Ads != 5 || scan.Gone != 1 || scan.Rated != 5 {
+		t.Errorf("scan = %+v, want done after 5 pages (two repeats, the top again), 5 ads, 1 gone, 5 rated", scan)
 	}
 	if store.ads["sold"].Active {
 		t.Error("the ad no longer listed is still active")
@@ -319,8 +319,8 @@ func TestScan(t *testing.T) {
 	if scan.Phase != "detailing" || scan.DetailTotal != 3 || scan.Detailed != 3 {
 		t.Errorf("detail progress = %s %d/%d, want detailing 3/3", scan.Phase, scan.Detailed, scan.DetailTotal)
 	}
-	if pace.waits != 4+3 {
-		t.Errorf("%d throttle waits, want one per feed page (4) and ad page (3)", pace.waits)
+	if pace.waits != 5+3 {
+		t.Errorf("%d throttle waits, want one per feed page (5) and ad page (3)", pace.waits)
 	}
 	for _, d := range pace.pauses {
 		if d < time.Second || d > 3*time.Second/2 {

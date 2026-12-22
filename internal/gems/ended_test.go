@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
+	"github.com/A1nar-S/advertisiment-monitoring/internal/gems/gemsdb"
 )
 
 // ids are n IDs, from first on.
@@ -220,6 +221,101 @@ func TestListLastSeen(t *testing.T) {
 		if known := g.ExternalID == "a"; known != (g.LastSeen != nil) || known && !g.LastSeen.Equal(seen) {
 			t.Errorf("%s last seen %v", g.ExternalID, g.LastSeen)
 		}
+	}
+}
+
+// Ads renewed while the crawl runs jump to the top, where it has been: they
+// are found there, and not marked sold.
+func TestScanRenewedMeanwhile(t *testing.T) {
+	const perPage = 20
+	pagesOf := func(order []string) (pages [][]events.ListingDiscovered) {
+		for page := range slices.Chunk(order, perPage) {
+			var ls []events.ListingDiscovered
+			for _, id := range page {
+				ls = append(ls, thing(id, 90000, "red", 2020)) // no candidate: list pages only
+			}
+			pages = append(pages, ls)
+		}
+		return pages
+	}
+	without := func(xs []string, gone ...string) []string {
+		return slices.DeleteFunc(slices.Clone(xs), func(id string) bool { return slices.Contains(gone, id) })
+	}
+	before := ids(0, 200) // 10 pages, and 2 more to see the end
+	for name, tc := range map[string]struct {
+		renewed  []string // while the crawl was past page 3, the last one on top
+		feedErrs []error
+		reread   int // list pages read again
+		missed   int // of the renewed, still marked sold
+	}{
+		"none renewed":             {nil, nil, 1, 0},
+		"a few":                    {ids(150, 5), nil, 1, 0},
+		"also ones already read":   {slices.Concat(ids(0, 5), ids(150, 15), ids(21, 35)), nil, 3, 0},
+		"the site does not answer": {ids(150, 5), append(make([]error, 12), statusErr(504), statusErr(504), statusErr(504)), 3, 5},
+	} {
+		svc := newTestService(t)
+		store, site := newStore(), &fakeSite{pages: pagesOf(before)}
+		runScan(t, svc, newScanner(svc, site, store, &pacing{}, 50))
+
+		// p199 is sold; the rest are renewed after page 3 was read.
+		left := without(before, "p199")
+		site.pages, site.fetches, site.feedErrs, store.scanned = pagesOf(left), 0, tc.feedErrs, map[string]bool{}
+		sc := newScanner(svc, site, store, &pacing{}, 50)
+		sc.Wait = func(ctx context.Context, _ string) bool {
+			if site.fetches == 3 {
+				up := without(tc.renewed, "p199")
+				slices.Reverse(up)
+				site.pages = pagesOf(slices.Concat(up, without(left, up...)))
+			}
+			return ctx.Err() == nil
+		}
+		scan := runScan(t, svc, sc)
+		var sold []string
+		for id, ad := range store.ads {
+			if !ad.Active && id != "p199" {
+				sold = append(sold, id)
+			}
+		}
+		if !scan.Complete || store.ads["p199"].Active || len(sold) != tc.missed {
+			t.Errorf("%s: %+v; p199 active %v, also sold: %v, want %d", name, scan, store.ads["p199"].Active, sold, tc.missed)
+		}
+		if got := site.fetches - (len(site.pages) + 2); got != tc.reread {
+			t.Errorf("%s: %d list pages read again, want %d", name, got, tc.reread)
+		}
+		// The order kept is the feed's now.
+		order, err := svc.q.FeedOrder(context.Background(), gemsdb.FeedOrderParams{Source: "site", Category: "things"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name == "also ones already read" {
+			var now []string
+			for _, p := range site.pages {
+				for _, l := range p {
+					now = append(now, l.ExternalID)
+				}
+			}
+			if !slices.Equal(order, now) {
+				t.Errorf("%s: order kept %v, want %v", name, order, now)
+			}
+		}
+	}
+}
+
+// However many were renewed, only so many pages are read again.
+func TestRereadTopStops(t *testing.T) {
+	svc := newTestService(t)
+	site := &fakeSite{}
+	for i := range 20 {
+		site.pages = append(site.pages, []events.ListingDiscovered{thing(fmt.Sprintf("new%d", i), 90000, "red", 2020)})
+	}
+	store := newStore()
+	seen := crawlOf(ids(0, 40))
+	if err := newScanner(svc, site, store, &pacing{}, 50).rereadTop(context.Background(), Scan{}, site, "things/sell", 2, 20, &seen); err != nil {
+		t.Fatal(err)
+	}
+	if site.fetches != maxTopPages || len(store.ads) != maxTopPages || len(seen.ids) != 40+maxTopPages ||
+		seen.order[0] != "new0" || seen.order[maxTopPages] != "p000" || len(seen.order) != 40+maxTopPages {
+		t.Errorf("%d pages read, %d kept, order %v", site.fetches, len(store.ads), seen.order)
 	}
 }
 
