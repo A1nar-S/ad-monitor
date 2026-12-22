@@ -115,7 +115,7 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   fingerprint is still announced, as an orange "♻️ Reposted listing" with its price history.
 - **Gem finder** (`internal/gems`, a tab for everyone, guests too; only admins start a fetch) is category-generic: a
   `gems.Category` (cars: `internal/gems/cars`, over `internal/deals`) says which stored ads belong, rates them
-  (score, verdict, breakdown, candidates for an ad-page read) and declares a `Spec` (choice and range fields, sorts)
+  (score, verdict, breakdown, candidates for an ad-page read) and declares a `Spec` (choice, range and list fields, sorts)
   that drives the API's filters and the dashboard's filters and cards; values live in `gems.attrs` (JSONB). A source
   joins by implementing `sources.Scannable` (`ScanScope(category)`: the feed of everything for sale, the location
   prefix of stored ones); a field with `Catalog` takes its options from the source's search catalog (cars: region).
@@ -173,7 +173,9 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   Russian) each time a car is rated, so ads read long ago get new rules at the next re-rate, without a request. Seller
   (a guess: dealer, private, unknown), driven wheels, mileage, `flags` (rust, defects, no_inspection) and `pluses`
   (chain_done, belt_done, one_owner, service_history). Plain rules over whole words: `tokens.go` is the vocabulary (a word
-  has classes, `*` = any ending), the rest looks at classes only. Not said is unknown, never "no". The text's mileage is used
+  has classes, `*` = any ending), the rest looks at classes only. Not said is unknown, never "no", in the filters too:
+  hiding rust (`flags_not=rust`) keeps ads that say nothing or were not read, `mileage_km_known=1` asks for a known
+  mileage; `seller=` and `drive=` offer "unknown" as a value. The text's mileage is used
   when the field is empty (`mileage_from_text`); when they differ by over 5% neither is believed (`mileage_in_text`): the
   verdict names both and the score takes only what both would earn. Line breaks are gone from the stored text, so a
   capital letter is the only hint of one.

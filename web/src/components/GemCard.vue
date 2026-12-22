@@ -17,7 +17,7 @@ import {
   Wrench,
   X,
 } from 'lucide-vue-next'
-import type { Gem, GemBuy, GemLine, GemSpec, GemTone } from '../api'
+import type { Gem, GemBuy, GemField, GemLine, GemSpec, GemTone } from '../api'
 import { formatNumber, t, tKey } from '../i18n'
 
 // One rated listing: photo, price against the market, the verdict and its
@@ -67,29 +67,43 @@ const market = computed(() => {
 })
 
 // The card fields the gem has, formatted: numbers with their unit, words
-// in the reader's language.
+// in the reader's language; each value of a list on its own.
 const specs = computed(() =>
   props.spec.fields
-    .filter((f) => f.card && props.gem.attrs[f.key] !== undefined)
-    .map((f) => {
-      const v = props.gem.attrs[f.key]!
-      let text: string
-      if (typeof v === 'number') {
-        const n = formatNumber(
-          v,
-          f.unit === 'l' ? { minimumFractionDigits: 1 } : {},
-        )
-        text = f.unit ? tKey(`gems.units.${f.unit}`, n, { n }) : String(v)
-      } else text = tKey(`gems.values.${f.key}.${v}`, v)
-      const tone = f.tones?.[String(v)]
-      return {
-        key: f.key,
-        text,
-        pin: f.icon === 'pin',
-        tone: tone ? tones[tone] : 'bg-gray-100',
-      }
+    .filter((f) => f.card)
+    .flatMap((f) => {
+      const v = props.gem.attrs[f.key]
+      const all = Array.isArray(v) ? v : [v]
+      return all
+        .filter((x) => x !== undefined && x !== 'unknown')
+        .map((x) => {
+          const tone = f.tones?.[String(x)]
+          return {
+            key: `${f.key} ${x}`,
+            text: specText(f, x!),
+            title: specTitle(f, x!),
+            pin: f.icon === 'pin',
+            tone: tone ? tones[tone] : 'bg-gray-100',
+          }
+        })
     }),
 )
+function specText(f: GemField, v: string | number | boolean) {
+  if (typeof v !== 'number') return tKey(`gems.values.${f.key}.${v}`, String(v))
+  const n = formatNumber(v, f.unit === 'l' ? { minimumFractionDigits: 1 } : {})
+  const text = f.unit ? tKey(`gems.units.${f.unit}`, n, { n }) : String(v)
+  const { mileage_from_text: fromText, mileage_in_text: other } =
+    props.gem.attrs
+  if (f.key !== 'mileage_km') return text
+  if (fromText) return t('gems.kmFromText', { km: text })
+  if (typeof other === 'number')
+    return t('gems.kmConflict', { km: text, n: other })
+  return text
+}
+// Why a value may not be so, on hover.
+const specTitle = (f: GemField, v: string | number | boolean) =>
+  tKey(`gems.valueHints.${f.key}.${v}`, '') ||
+  (Array.isArray(props.gem.attrs[f.key]) ? t('gems.fromAdText') : undefined)
 
 // The breakdown in score points: from the neutral 50, what each part adds
 // or takes (the backend's share of the total), rounded so the parts add up to
@@ -218,6 +232,7 @@ const iconTone: Record<GemTone, string> = {
           :key="s.key"
           class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 tabular-nums"
           :class="s.tone"
+          :title="s.title"
         >
           <MapPin v-if="s.pin" :size="12" class="text-gray-500" />{{ s.text }}
         </li>

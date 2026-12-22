@@ -249,6 +249,11 @@ type Query struct {
 	Choices map[string][]string
 	// Ranges: a range field's key → from and to; 0 = open.
 	Ranges map[string][2]float64
+	// Without: a list field's key → the values it must not have. A listing
+	// that says nothing of them passes.
+	Without map[string][]string
+	// Known: fields that must be known.
+	Known []string
 	// Text: words it must all have, anywhere in its text, whatever the case
 	// and accents.
 	Text string
@@ -288,8 +293,8 @@ type Facet struct {
 
 // filters are a Query's filters as the SQL takes them.
 type filters struct {
-	choices, ranges []byte // JSON
-	words           []string
+	choices, ranges, without []byte // JSON
+	known, words             []string
 }
 
 // filters checks q's filters against spec: ErrBadQuery for one it lacks.
@@ -315,9 +320,25 @@ func (q Query) filters(spec Spec) (filters, error) {
 			ranges[k] = v
 		}
 	}
-	f := filters{words: patterns(q.Text)}
+	without := map[string][]string{}
+	for k, v := range q.Without {
+		f, ok := spec.field(k)
+		if !ok || f.Kind != List || slices.ContainsFunc(v, func(x string) bool { return !slices.Contains(f.Options, x) }) {
+			return filters{}, fmt.Errorf("%w: cannot leave out %q with %q", ErrBadQuery, k, v)
+		}
+		if len(v) > 0 {
+			without[k] = v
+		}
+	}
+	for _, k := range q.Known {
+		if f, ok := spec.field(k); !ok || !f.Known {
+			return filters{}, fmt.Errorf("%w: cannot ask for a known %q", ErrBadQuery, k)
+		}
+	}
+	f := filters{words: patterns(q.Text), known: nonNil(q.Known)}
 	f.choices, _ = json.Marshal(choices)
 	f.ranges, _ = json.Marshal(ranges)
+	f.without, _ = json.Marshal(without)
 	return f, nil
 }
 
@@ -341,14 +362,13 @@ func (s *Service) List(ctx context.Context, source, category string, q Query) (P
 		}
 		sortKey, sortDesc = spec.Sorts[i].Key, spec.Sorts[i].Desc
 	}
-	cj, rj, words := f.choices, f.ranges, f.words
 	if q.Page < 1 {
 		q.Page = 1
 	}
 
 	rows, err := s.q.ListGems(ctx, gemsdb.ListGemsParams{
 		Source: source, Category: category, Buy: q.Buy, MinPrice: q.MinPrice, MaxPrice: q.MaxPrice,
-		DetailedOnly: q.DetailedOnly, Choices: cj, Ranges: rj, Words: words,
+		DetailedOnly: q.DetailedOnly, Choices: f.choices, Ranges: f.ranges, Without: f.without, Known: f.known, Words: f.words,
 		Sort: q.Sort, SortKey: sortKey, SortDesc: sortDesc,
 		Off: int32((q.Page - 1) * PageSize), Lim: PageSize,
 	})
@@ -357,21 +377,21 @@ func (s *Service) List(ctx context.Context, source, category string, q Query) (P
 	}
 	total, err := s.q.CountGems(ctx, gemsdb.CountGemsParams{
 		Source: source, Category: category, Buy: q.Buy, MinPrice: q.MinPrice, MaxPrice: q.MaxPrice,
-		DetailedOnly: q.DetailedOnly, Choices: cj, Ranges: rj, Words: words,
+		DetailedOnly: q.DetailedOnly, Choices: f.choices, Ranges: f.ranges, Without: f.without, Known: f.known, Words: f.words,
 	})
 	if err != nil {
 		return Page{}, err
 	}
 	facets, err := s.facets(ctx, spec, gemsdb.GemFacetsParams{
 		Source: source, Category: category, Buy: q.Buy, MinPrice: q.MinPrice, MaxPrice: q.MaxPrice,
-		DetailedOnly: q.DetailedOnly, Choices: cj, Ranges: rj, Words: words,
+		DetailedOnly: q.DetailedOnly, Choices: f.choices, Ranges: f.ranges, Without: f.without, Known: f.known, Words: f.words,
 	})
 	if err != nil {
 		return Page{}, err
 	}
 	buyRows, err := s.q.GemBuyCounts(ctx, gemsdb.GemBuyCountsParams{
 		Source: source, Category: category, MinPrice: q.MinPrice, MaxPrice: q.MaxPrice,
-		DetailedOnly: q.DetailedOnly, Choices: cj, Ranges: rj, Words: words,
+		DetailedOnly: q.DetailedOnly, Choices: f.choices, Ranges: f.ranges, Without: f.without, Known: f.known, Words: f.words,
 	})
 	if err != nil {
 		return Page{}, err

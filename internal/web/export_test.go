@@ -2,6 +2,8 @@ package web
 
 import (
 	"net/http"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,15 +27,20 @@ func TestExportEndpoint(t *testing.T) {
 	}
 
 	// The filters are the list's own.
-	const filters = "make=BMW&maxPrice=9000&year_min=2015&body=wagon&body=sedan&region=R%C4%ABga&detailed=1&q=quattro&buy=good"
+	const filters = "make=BMW&maxPrice=9000&year_min=2015&body=wagon&body=sedan&region=R%C4%ABga&detailed=1&q=quattro&buy=good" +
+		"&seller=private&drive=awd&flags_not=rust&mileage_km_known=1"
 	do(h, "GET", "/api/gems?"+filters, "s-alice", "", false)
 	w = do(h, "GET", "/api/gems/export?limit=500&cursor=123&text=1&"+filters, "s-alice", "", false)
 	if w.Code != http.StatusOK || g.export.Limit != 500 || g.export.Cursor != "123" || !g.export.WithText {
 		t.Errorf("%d %+v", w.Code, g.export)
 	}
-	if got, want := g.export.Query, g.query; got.Buy != "good" || got.MaxPrice != 9000 || !got.DetailedOnly || got.Text != "quattro" ||
-		len(got.Choices) != 3 || len(got.Choices["body"]) != 2 || got.Ranges["year"] != want.Ranges["year"] || len(want.Choices) != 3 {
-		t.Errorf("filters = %+v, the list's %+v", got, want)
+	if got := g.export.Query; got.Buy != "good" || got.MaxPrice != 9000 || !got.DetailedOnly || got.Text != "quattro" ||
+		len(got.Choices) != 5 || len(got.Choices["body"]) != 2 || got.Ranges["year"][0] != 2015 || got.Choices["seller"][0] != "private" ||
+		got.Choices["drive"][0] != "awd" || !slices.Equal(got.Without["flags"], []string{"rust"}) || !slices.Equal(got.Known, []string{"mileage_km"}) {
+		t.Errorf("filters = %+v", got)
+	}
+	if !reflect.DeepEqual(g.export.Query, g.query) {
+		t.Errorf("filters = %+v, the list's %+v", g.export.Query, g.query)
 	}
 
 	for _, bad := range []string{"limit=0x", "limit=501", "limit=-1", "maxPrice=NaN", "sort=price", "page=2", "colour=red", "category=flats", "q=" + strings.Repeat("a", maxGemText+1)} {

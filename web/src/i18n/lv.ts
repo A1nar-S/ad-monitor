@@ -355,7 +355,12 @@ const lv: Messages = {
       body: 'Virsbūve',
       inspection: 'Tehniskā apskate',
       region: 'Atrašanās vieta',
+      drive: 'Piedziņa',
+      seller: 'Pārdevējs (minējums)',
+      flags: 'Rūsas pieminēšana',
     },
+    known: { mileage_km: 'Tikai ar norādītu nobraukumu' },
+    without: { flags: { rust: 'Slēpt sludinājumus, kuros minēta rūsa' } },
     values: {
       fuel: {
         petrol: 'Benzīns',
@@ -376,7 +381,38 @@ const lv: Messages = {
         pickup: 'Pikaps',
       },
       inspection: { valid: 'Apskate ir', none: 'Nav apskates' },
+      drive: {
+        awd: 'Pilnpiedziņa',
+        fwd: 'Priekšpiedziņa',
+        unknown: 'Nav zināma',
+      },
+      seller: {
+        dealer: 'Visticamāk tirgotājs',
+        private: 'Visticamāk privātpersona',
+        unknown: 'Nav zināms',
+      },
+      flags: {
+        rust: 'Minēta rūsa',
+        defects: 'Minēti defekti',
+        no_inspection: 'Tekstā: nav apskates',
+      },
+      pluses: {
+        chain_done: 'Ķēde mainīta',
+        belt_done: 'Siksna mainīta',
+        one_owner: 'Viens īpašnieks',
+        service_history: 'Servisa vēsture',
+      },
     },
+    valueHints: {
+      seller: {
+        dealer: 'Minējums pēc sludinājuma vārdiem',
+        private: 'Minējums pēc sludinājuma vārdiem',
+      },
+    },
+    fromAdText:
+      'Nolasīts no sludinājuma teksta; pārdevēja apgalvojums, nav pārbaudīts',
+    kmFromText: '{km} (no teksta)',
+    kmConflict: '{km}, bet tekstā {n} km',
     units: { km: '{n} km', l: '{n} l' },
     components: {
       price: 'Cena',

@@ -65,14 +65,14 @@ func (s *Service) Export(ctx context.Context, source, category string, q ExportQ
 	}
 	total, err := s.q.CountGems(ctx, gemsdb.CountGemsParams{
 		Source: source, Category: category, Buy: q.Buy, MinPrice: q.MinPrice, MaxPrice: q.MaxPrice,
-		DetailedOnly: q.DetailedOnly, Choices: f.choices, Ranges: f.ranges, Words: f.words,
+		DetailedOnly: q.DetailedOnly, Choices: f.choices, Ranges: f.ranges, Without: f.without, Known: f.known, Words: f.words,
 	})
 	if err != nil {
 		return Export{}, err
 	}
 	rows, err := s.q.ExportGems(ctx, gemsdb.ExportGemsParams{
 		Source: source, Category: category, Buy: q.Buy, MinPrice: q.MinPrice, MaxPrice: q.MaxPrice,
-		DetailedOnly: q.DetailedOnly, Choices: f.choices, Ranges: f.ranges, Words: f.words,
+		DetailedOnly: q.DetailedOnly, Choices: f.choices, Ranges: f.ranges, Without: f.without, Known: f.known, Words: f.words,
 		WithText: q.WithText, Before: q.Cursor, Lim: int32(q.Limit) + 1, // one more tells whether there is more
 	})
 	if err != nil {

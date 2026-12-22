@@ -47,7 +47,12 @@ const error = ref('')
 const loading = ref(true)
 const drawer = ref(false)
 
-const empty = (): GemQuery => ({ choices: {}, ranges: {} })
+const empty = (): GemQuery => ({
+  choices: {},
+  ranges: {},
+  without: {},
+  known: [],
+})
 const query = ref<GemQuery>(empty())
 
 const site = computed(() => sources.value.find((s) => s.id === source.value))
@@ -169,6 +174,22 @@ const chips = computed<Chip[]>(() => {
           delete ranges[f.key]
           set({ ranges })
         },
+      })
+    for (const v of q.without[f.key] ?? [])
+      out.push({
+        id: `${f.key}_not:${v}`,
+        label: tKey(`gems.without.${f.key}.${v}`, v),
+        clear: () => {
+          const without = { ...q.without }
+          without[f.key] = (q.without[f.key] ?? []).filter((x) => x !== v)
+          set({ without })
+        },
+      })
+    if (q.known.includes(f.key))
+      out.push({
+        id: `${f.key}_known`,
+        label: tKey(`gems.known.${f.key}`, label(f.key)),
+        clear: () => set({ known: q.known.filter((k) => k !== f.key) }),
       })
   }
   if (q.detailed)

@@ -256,11 +256,13 @@ func (p *gemParams) num(key string) float64 {
 
 // filters: ?buy=&minPrice=&maxPrice=&detailed=1&q= (words the ad's text must
 // have), and the category's fields: a choice as <key>=value (repeated: any of
-// them), a range as <key>_min= and <key>_max=.
+// them), a range as <key>_min= and <key>_max=, a list's values it must not
+// have as <key>_not=value (repeated: none of them); <key>_known=1 where that
+// can be asked.
 func (p *gemParams) filters(spec gems.Spec) gems.Query {
 	q := gems.Query{
 		Buy: p.get("buy"), MinPrice: p.num("minPrice"), MaxPrice: p.num("maxPrice"), DetailedOnly: p.flag("detailed"),
-		Choices: map[string][]string{}, Ranges: map[string][2]float64{}, Text: p.get("q"),
+		Choices: map[string][]string{}, Ranges: map[string][2]float64{}, Without: map[string][]string{}, Text: p.get("q"),
 	}
 	if len(q.Text) > maxGemText {
 		p.bad = "q is too long"
@@ -275,6 +277,13 @@ func (p *gemParams) filters(spec gems.Spec) gems.Query {
 			if lo, hi := p.num(f.Key+"_min"), p.num(f.Key+"_max"); lo > 0 || hi > 0 {
 				q.Ranges[f.Key] = [2]float64{lo, hi}
 			}
+		case gems.List:
+			if vs := p.values(f.Key + "_not"); len(vs) > 0 {
+				q.Without[f.Key] = vs
+			}
+		}
+		if f.Known && p.flag(f.Key+"_known") {
+			q.Known = append(q.Known, f.Key)
 		}
 	}
 	return q

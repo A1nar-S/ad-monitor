@@ -337,7 +337,13 @@ const en = {
       body: 'Body type',
       inspection: 'Technical inspection',
       region: 'Location',
+      drive: 'Driven wheels',
+      seller: 'Seller (a guess)',
+      flags: 'Mentions of rust',
     },
+    // Under a filter: gems that must have it, or must not mention it.
+    known: { mileage_km: 'Only with a mileage' },
+    without: { flags: { rust: 'Hide ads that mention rust' } },
     values: {
       fuel: {
         petrol: 'Petrol',
@@ -358,7 +364,33 @@ const en = {
         pickup: 'Pickup',
       },
       inspection: { valid: 'Inspection OK', none: 'No inspection' },
+      drive: { awd: 'All-wheel', fwd: 'Front-wheel', unknown: 'Unknown' },
+      seller: {
+        dealer: 'Likely a dealer',
+        private: 'Likely private',
+        unknown: 'Unknown',
+      },
+      flags: {
+        rust: 'Mentions rust',
+        defects: 'Mentions defects',
+        no_inspection: 'Says no inspection',
+      },
+      pluses: {
+        chain_done: 'Chain replaced',
+        belt_done: 'Belt replaced',
+        one_owner: 'One owner',
+        service_history: 'Service history',
+      },
     },
+    valueHints: {
+      seller: {
+        dealer: 'A guess from the words of the ad',
+        private: 'A guess from the words of the ad',
+      },
+    },
+    fromAdText: 'Read from the ad’s text; the seller’s claim, not checked',
+    kmFromText: '{km} (from the text)',
+    kmConflict: '{km}, but {n} km in the text',
     units: { km: '{n} km', l: '{n} l' },
     components: {
       price: 'Price',

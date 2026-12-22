@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/A1nar-S/advertisiment-monitoring/internal/deals"
+	"github.com/A1nar-S/advertisiment-monitoring/internal/deals/adtext"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/gems"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/sources"
@@ -30,20 +31,34 @@ func (Category) Spec() gems.Spec {
 			{Key: "make", Kind: gems.Choice, Control: "select"},
 			{Key: "model", Kind: gems.Choice, Control: "select", DependsOn: "make"},
 			{Key: "year", Kind: gems.Range, Control: "range", Card: true},
-			{Key: "mileage_km", Kind: gems.Range, Control: "max", Unit: "km", Card: true},
+			{Key: "mileage_km", Kind: gems.Range, Control: "max", Unit: "km", Card: true, Known: true},
 			{Key: "engine_l", Kind: gems.Range, Control: "range", Unit: "l", Card: true},
 			{Key: "fuel", Kind: gems.Choice, Control: "chips", Card: true},
 			{Key: "gearbox", Kind: gems.Choice, Control: "chips", Detail: true, Card: true},
+			{Key: "drive", Kind: gems.Choice, Control: "chips", Detail: true, Card: true},
 			{Key: "body", Kind: gems.Choice, Control: "chips", Detail: true, Card: true},
 			{Key: "inspection", Kind: gems.Choice, Control: "chips", Detail: true, Card: true,
 				Tones: map[string]string{string(deals.Inspected): "good", string(deals.NotInspected): "bad"}},
 			{Key: "region", Kind: gems.Choice, Control: "search", Detail: true, Card: true, Icon: "pin", Catalog: true},
+			{Key: "seller", Kind: gems.Choice, Control: "chips", Detail: true, Card: true},
+			{Key: "flags", Kind: gems.List, Control: "hide", Detail: true, Card: true, Options: []string{adtext.Rust},
+				Tones: tones("bad", adtext.AllFlags)},
+			{Key: "pluses", Kind: gems.List, Detail: true, Card: true, Tones: tones("good", adtext.AllPluses)},
 		},
 		Sorts: []gems.Sort{
 			{ID: "year", Key: "year", Desc: true},
 			{ID: "mileage", Key: "mileage_km"},
 		},
 	}
+}
+
+// tones gives every one of values the same tone.
+func tones(tone string, values []string) map[string]string {
+	m := map[string]string{}
+	for _, v := range values {
+		m[v] = tone
+	}
+	return m
 }
 
 // Belongs reports whether l is a car for sale src can rate.

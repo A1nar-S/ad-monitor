@@ -48,17 +48,21 @@ export type GemScan = {
 // What a category's gems carry, as filters and on the cards (gems.Field).
 export type GemField = {
   key: string
-  kind: 'choice' | 'range'
+  kind: 'choice' | 'range' | 'list'
   // choice: select (one), chips (any, toggled), search (any, typed);
-  // range: range (from and to) or max (up to).
-  control: 'select' | 'chips' | 'search' | 'range' | 'max'
+  // range: range (from and to) or max (up to);
+  // list: hide (gems with an option can be left out), or '' (cards only).
+  control: 'select' | 'chips' | 'search' | 'range' | 'max' | 'hide' | ''
+  known?: boolean // gems can be asked to have it known
   dependsOn?: string
   detail?: boolean // only read ad pages have it
   unit?: 'km' | 'l'
   card?: boolean
   tones?: Record<string, 'good' | 'bad'>
   icon?: 'pin'
-  options?: string[] // every value there can be, from the site's catalog
+  // choice: every value there can be, from the site's catalog; list: those
+  // that can be left out.
+  options?: string[]
 }
 
 export type GemSpec = {
@@ -122,8 +126,9 @@ export type Gem = {
   lines: GemLine[]
   detailed: boolean
   components: GemComponent[]
-  // The spec fields' values; unknown ones are missing.
-  attrs: Record<string, string | number>
+  // The spec fields' values; unknown ones are missing. Also, for a mileage:
+  // mileage_from_text (true), or mileage_in_text when the text gives another.
+  attrs: Record<string, string | number | boolean | string[]>
 }
 
 // One listing checked given its link: what its page says right now.
@@ -155,6 +160,10 @@ export type GemQuery = {
   choices: Record<string, string[]>
   // A range field's key → from and to.
   ranges: Record<string, { min?: number; max?: number }>
+  // A list field's key → none of these values.
+  without: Record<string, string[]>
+  // Fields that must be known.
+  known: string[]
 }
 
 export type GemFacet = { value: string; parent?: string; count: number }
@@ -190,6 +199,9 @@ export function gemParams(q: GemQuery): URLSearchParams {
     if (r.min) p.set(`${key}_min`, String(r.min))
     if (r.max) p.set(`${key}_max`, String(r.max))
   }
+  for (const [key, values] of Object.entries(q.without))
+    for (const v of values) p.append(`${key}_not`, v)
+  for (const key of q.known) p.set(`${key}_known`, '1')
   if (q.page && q.page > 1) p.set('page', String(q.page))
   return p
 }
@@ -214,15 +226,21 @@ export function parseGemParams(p: URLSearchParams, spec: GemSpec): GemQuery {
     detailed: p.get('detailed') === '1',
     choices: {},
     ranges: {},
+    without: {},
+    known: [],
   }
   for (const f of spec.fields) {
     if (f.kind === 'choice') {
       const vs = p.getAll(f.key)
       if (vs.length) q.choices[f.key] = vs
+    } else if (f.kind === 'list') {
+      const vs = p.getAll(`${f.key}_not`)
+      if (vs.length) q.without[f.key] = vs
     } else {
       const r = { min: num(`${f.key}_min`), max: num(`${f.key}_max`) }
       if (r.min || r.max) q.ranges[f.key] = r
     }
+    if (f.known && p.get(`${f.key}_known`) === '1') q.known.push(f.key)
   }
   return q
 }

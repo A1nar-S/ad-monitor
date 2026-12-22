@@ -47,7 +47,9 @@ const valueLabel = (key: string, v: string) =>
 
 // The detail fields are known only for read ad pages: the hint goes above
 // the first of them.
-const details = computed(() => props.spec.fields.filter((f) => f.detail))
+const details = computed(() =>
+  props.spec.fields.filter((f) => f.detail && f.control),
+)
 const firstDetail = computed(() => details.value[0]?.key)
 
 const picked = (key: string) => query.value.choices[key] ?? []
@@ -111,6 +113,18 @@ function setRange(key: string, end: 'min' | 'max', event: Event) {
     [key]: { ...query.value.ranges[key], [end]: number(event) },
   }
   query.value = { ...query.value, ranges }
+}
+function setWithout(key: string, value: string, on: boolean) {
+  const values = (query.value.without[key] ?? []).filter((v) => v !== value)
+  if (on) values.push(value)
+  const without = { ...query.value.without, [key]: values }
+  if (!values.length) delete without[key]
+  query.value = { ...query.value, without }
+}
+function setKnown(key: string, on: boolean) {
+  const known = query.value.known.filter((k) => k !== key)
+  if (on) known.push(key)
+  query.value = { ...query.value, known }
 }
 function setPrice(end: 'minPrice' | 'maxPrice', event: Event) {
   query.value = { ...query.value, [end]: number(event) }
@@ -250,6 +264,23 @@ const ends = [
         </div>
       </fieldset>
 
+      <template v-else-if="f.kind === 'list'">
+        <label
+          v-for="v in f.control === 'hide' ? f.options : []"
+          :key="v"
+          class="flex items-center justify-between gap-3"
+        >
+          <span class="text-small font-medium text-gray-800">{{
+            tKey(`gems.without.${f.key}.${v}`, v)
+          }}</span>
+          <ToggleSwitch
+            :model-value="!!query.without[f.key]?.includes(v)"
+            :label="tKey(`gems.without.${f.key}.${v}`, v)"
+            @update:model-value="setWithout(f.key, v, $event)"
+          />
+        </label>
+      </template>
+
       <label v-else-if="f.control === 'max'" class="block">
         <span class="field-label">{{ label(f.key) }}</span>
         <input
@@ -279,6 +310,17 @@ const ends = [
           />
         </div>
       </fieldset>
+
+      <label v-if="f.known" class="flex items-center justify-between gap-3">
+        <span class="text-small font-medium text-gray-800">{{
+          tKey(`gems.known.${f.key}`, label(f.key))
+        }}</span>
+        <ToggleSwitch
+          :model-value="query.known.includes(f.key)"
+          :label="tKey(`gems.known.${f.key}`, label(f.key))"
+          @update:model-value="setKnown(f.key, $event)"
+        />
+      </label>
     </template>
 
     <label class="flex items-center justify-between gap-3">

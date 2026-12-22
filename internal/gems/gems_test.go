@@ -55,7 +55,8 @@ func (things) Spec() Spec {
 		Fields: []Field{
 			{Key: "colour", Kind: Choice, Control: "chips", Card: true},
 			{Key: "shape", Kind: Choice, Control: "chips", Detail: true, DependsOn: "colour"},
-			{Key: "year", Kind: Range, Control: "range"},
+			{Key: "year", Kind: Range, Control: "range", Known: true},
+			{Key: "marks", Kind: List, Control: "hide", Options: []string{"dent", "scratch"}},
 		},
 		Sorts: []Sort{{ID: "newest", Key: "year", Desc: true}},
 	}
@@ -107,6 +108,9 @@ func (r *thingRater) Rate(i int) (Rated, bool) {
 	}
 	if y, ok := l.Num("year"); ok {
 		x.Attrs["year"] = y
+	}
+	if ms, ok := l.Attrs["marks"]; ok {
+		x.Attrs["marks"] = ms
 	}
 	return x, true
 }
@@ -570,6 +574,45 @@ func TestExport(t *testing.T) {
 		t.Errorf("red up to 9000: %+v, %d in all", items, e.Total)
 	}
 
+	// Without what a list says, and with a field known: the export, the list
+	// and its counts agree. An ad that says nothing of marks passes.
+	for id, marks := range map[string][]string{"501": {"dent", "scratch"}, "502": {"scratch"}, "503": {}} {
+		add(id, 5000, "white", map[string]any{"marks": marks})
+	}
+	add("504", 5000, "white", nil)
+	delete(store.ads["504"].Listing.Attrs, "year")
+	rate(1)
+	for _, tc := range []struct {
+		without, known []string
+		want           string
+	}{
+		{nil, nil, "504 503 502 501"},
+		{[]string{"dent"}, nil, "504 503 502"},
+		{[]string{"dent", "scratch"}, nil, "504 503"},
+		{[]string{"dent"}, []string{"year"}, "503 502"},
+	} {
+		q := Query{Choices: map[string][]string{"colour": {"white"}}, Without: map[string][]string{"marks": tc.without}, Known: tc.known}
+		e, items := export(ExportQuery{Query: q})
+		var got []string
+		for _, x := range items {
+			got = append(got, x.ID)
+		}
+		page, err := svc.List(ctx, "site", "things", q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := len(got)
+		if strings.Join(got, " ") != tc.want || e.Total != n || page.Total != n || len(page.Items) != n || page.Buys[0].Count != n ||
+			!slices.Contains(page.Facets["colour"], Facet{Value: "white", Count: n}) {
+			t.Errorf("without %v, known %v: %v (total %d); the list %d of %d, verdicts %v, colours %v, want %s", tc.without, tc.known, got, e.Total,
+				len(page.Items), page.Total, page.Buys, page.Facets["colour"], tc.want)
+		}
+	}
+	for _, id := range []string{"501", "502", "503", "504"} {
+		delete(store.ads, id)
+	}
+	rate(1)
+
 	// Part by part: each once, though the gems are rated again (and one is
 	// new, one gone) in between.
 	var ids []string
@@ -610,7 +653,9 @@ func TestExport(t *testing.T) {
 
 	for name, q := range map[string]ExportQuery{
 		"no limit": {}, "too many": {Limit: MaxExportLimit + 1}, "cursor": {Limit: 1, Cursor: "\x00"},
-		"filter": {Limit: 1, Query: Query{Choices: map[string][]string{"weight": {"x"}}}},
+		"filter":  {Limit: 1, Query: Query{Choices: map[string][]string{"weight": {"x"}}}},
+		"without": {Limit: 1, Query: Query{Without: map[string][]string{"marks": {"rust"}}}},
+		"known":   {Limit: 1, Query: Query{Known: []string{"colour"}}},
 	} {
 		if _, err := svc.Export(ctx, "site", "things", q); !errors.Is(err, ErrBadQuery) {
 			t.Errorf("%s: err = %v, want ErrBadQuery", name, err)

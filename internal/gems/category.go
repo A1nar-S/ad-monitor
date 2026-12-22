@@ -131,12 +131,16 @@ type Spec struct {
 // Field is one attr the gems carry, as a filter and on the cards.
 type Field struct {
 	Key string `json:"key"`
-	// Kind: choice (any of the values there are) or range (numbers, from
-	// and to).
+	// Kind: choice (any of the values there are), range (numbers, from
+	// and to) or list (several values at once; Options are those the gems
+	// can be asked not to have).
 	Kind string `json:"kind"`
 	// Control, for a choice: select (one, from a list), chips (any, toggled)
 	// or search (any, typed). For a range: range (from and to) or max (up to).
+	// For a list: hide (a switch per option), or "" for the cards only.
 	Control string `json:"control"`
+	// Known: the gems can be asked to have it known.
+	Known bool `json:"known,omitempty"`
 	// DependsOn names the choice this one narrows (a make's models).
 	DependsOn string `json:"dependsOn,omitempty"`
 	// Detail: only the ad page has it, so only read listings do.
@@ -160,6 +164,7 @@ type Field struct {
 const (
 	Choice = "choice"
 	Range  = "range"
+	List   = "list"
 )
 
 // Sort is an order a category offers beyond the common ones (best, price,

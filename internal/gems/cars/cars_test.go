@@ -213,7 +213,7 @@ func TestAttrsFromText(t *testing.T) {
 }
 
 // facts are attrs that are shown with a car, but are no filter.
-var facts = []string{"mileage_from_text", "mileage_in_text", "mileage_conflict", "inspection_until", "seller", "drive", "flags", "pluses"}
+var facts = []string{"mileage_from_text", "mileage_in_text", "mileage_conflict", "inspection_until"}
 
 // Every other attr a rated car carries is one of the Spec's fields, so it can
 // be filtered on and shown.

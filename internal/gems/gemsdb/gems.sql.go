@@ -78,6 +78,10 @@ WHERE source = $1 AND category = $2
       SELECT 1 FROM jsonb_each($9::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) < (r.value->>0)::float8
          OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($10::jsonb) w
+      WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND attrs ?& $11::text[]
 `
 
 type CountGemsParams struct {
@@ -90,6 +94,8 @@ type CountGemsParams struct {
 	Words        []string
 	Choices      []byte
 	Ranges       []byte
+	Without      []byte
+	Known        []string
 }
 
 func (q *Queries) CountGems(ctx context.Context, arg CountGemsParams) (int64, error) {
@@ -103,6 +109,8 @@ func (q *Queries) CountGems(ctx context.Context, arg CountGemsParams) (int64, er
 		arg.Words,
 		arg.Choices,
 		arg.Ranges,
+		arg.Without,
+		arg.Known,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -165,8 +173,12 @@ WHERE source = $2 AND category = $3
       SELECT 1 FROM jsonb_each($11::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) < (r.value->>0)::float8
          OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($12::jsonb) w
+      WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND attrs ?& $13::text[]
 ORDER BY external_id DESC
-LIMIT $12
+LIMIT $14
 `
 
 type ExportGemsParams struct {
@@ -181,6 +193,8 @@ type ExportGemsParams struct {
 	Words        []string
 	Choices      []byte
 	Ranges       []byte
+	Without      []byte
+	Known        []string
 	Lim          int32
 }
 
@@ -214,6 +228,8 @@ func (q *Queries) ExportGems(ctx context.Context, arg ExportGemsParams) ([]Expor
 		arg.Words,
 		arg.Choices,
 		arg.Ranges,
+		arg.Without,
+		arg.Known,
 		arg.Lim,
 	)
 	if err != nil {
@@ -289,6 +305,10 @@ WHERE source = $1 AND category = $2
       SELECT 1 FROM jsonb_each($8::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) < (r.value->>0)::float8
          OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($9::jsonb) w
+      WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND attrs ?& $10::text[]
 GROUP BY buy
 ORDER BY buy
 `
@@ -302,6 +322,8 @@ type GemBuyCountsParams struct {
 	Words        []string
 	Choices      []byte
 	Ranges       []byte
+	Without      []byte
+	Known        []string
 }
 
 type GemBuyCountsRow struct {
@@ -321,6 +343,8 @@ func (q *Queries) GemBuyCounts(ctx context.Context, arg GemBuyCountsParams) ([]G
 		arg.Words,
 		arg.Choices,
 		arg.Ranges,
+		arg.Without,
+		arg.Known,
 	)
 	if err != nil {
 		return nil, err
@@ -358,6 +382,10 @@ WHERE g.source = $2 AND g.category = $3 AND g.attrs->>f.key <> ''
       SELECT 1 FROM jsonb_each($10::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((g.attrs->>r.key)::float8, 0) < (r.value->>0)::float8
          OR (r.value->>1)::float8 > 0 AND COALESCE((g.attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($11::jsonb) w
+      WHERE COALESCE(g.attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND g.attrs ?& $12::text[]
 GROUP BY 1, 2, 3
 ORDER BY 1, 2, 3
 `
@@ -373,6 +401,8 @@ type GemFacetsParams struct {
 	Words        []string
 	Choices      []byte
 	Ranges       []byte
+	Without      []byte
+	Known        []string
 }
 
 type GemFacetsRow struct {
@@ -400,6 +430,8 @@ func (q *Queries) GemFacets(ctx context.Context, arg GemFacetsParams) ([]GemFace
 		arg.Words,
 		arg.Choices,
 		arg.Ranges,
+		arg.Without,
+		arg.Known,
 	)
 	if err != nil {
 		return nil, err
@@ -588,13 +620,17 @@ WHERE source = $1 AND category = $2
       SELECT 1 FROM jsonb_each($9::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) < (r.value->>0)::float8
          OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($10::jsonb) w
+      WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND attrs ?& $11::text[]
 ORDER BY
-  CASE WHEN $10::text = 'price' THEN price_value END ASC,
-  CASE WHEN $10::text = 'discount' THEN price_diff END ASC NULLS LAST,
-  CASE WHEN $11::text <> '' AND NOT $12::boolean THEN NULLIF((attrs->>($11::text))::float8, 0) END ASC NULLS LAST,
-  CASE WHEN $11::text <> '' AND $12::boolean THEN NULLIF((attrs->>($11::text))::float8, 0) END DESC NULLS LAST,
+  CASE WHEN $12::text = 'price' THEN price_value END ASC,
+  CASE WHEN $12::text = 'discount' THEN price_diff END ASC NULLS LAST,
+  CASE WHEN $13::text <> '' AND NOT $14::boolean THEN NULLIF((attrs->>($13::text))::float8, 0) END ASC NULLS LAST,
+  CASE WHEN $13::text <> '' AND $14::boolean THEN NULLIF((attrs->>($13::text))::float8, 0) END DESC NULLS LAST,
   score DESC, price_value ASC, external_id
-LIMIT $14 OFFSET $13
+LIMIT $16 OFFSET $15
 `
 
 type ListGemsParams struct {
@@ -607,6 +643,8 @@ type ListGemsParams struct {
 	Words        []string
 	Choices      []byte
 	Ranges       []byte
+	Without      []byte
+	Known        []string
 	Sort         string
 	SortKey      string
 	SortDesc     bool
@@ -619,6 +657,8 @@ type ListGemsParams struct {
 // choices: {"body": ["wagon", "sedan"]}, the attr must be one of them.
 // ranges: {"year": [2015, 0]}, from and to with 0 = open; a "to" also needs
 // the attr known. words: LIKE patterns, all of which search_text must match.
+// without: {"flags": ["rust"]}, a list attr must have none of them; one not
+// known passes. known: attrs that must be known.
 func (q *Queries) ListGems(ctx context.Context, arg ListGemsParams) ([]Gem, error) {
 	rows, err := q.db.Query(ctx, listGems,
 		arg.Source,
@@ -630,6 +670,8 @@ func (q *Queries) ListGems(ctx context.Context, arg ListGemsParams) ([]Gem, erro
 		arg.Words,
 		arg.Choices,
 		arg.Ranges,
+		arg.Without,
+		arg.Known,
 		arg.Sort,
 		arg.SortKey,
 		arg.SortDesc,

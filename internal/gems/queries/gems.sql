@@ -84,6 +84,8 @@ VALUES (@source, @category, @external_id, @scan_id, @title, @url, @image_url, @p
 -- choices: {"body": ["wagon", "sedan"]}, the attr must be one of them.
 -- ranges: {"year": [2015, 0]}, from and to with 0 = open; a "to" also needs
 -- the attr known. words: LIKE patterns, all of which search_text must match.
+-- without: {"flags": ["rust"]}, a list attr must have none of them; one not
+-- known passes. known: attrs that must be known.
 SELECT * FROM gems
 WHERE source = @source AND category = @category
   AND (@buy::text = '' OR buy = @buy::text)
@@ -98,6 +100,10 @@ WHERE source = @source AND category = @category
       SELECT 1 FROM jsonb_each(@ranges::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) < (r.value->>0)::float8
          OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@without::jsonb) w
+      WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND attrs ?& @known::text[]
 ORDER BY
   CASE WHEN @sort::text = 'price' THEN price_value END ASC,
   CASE WHEN @sort::text = 'discount' THEN price_diff END ASC NULLS LAST,
@@ -127,6 +133,10 @@ WHERE source = @source AND category = @category
       SELECT 1 FROM jsonb_each(@ranges::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) < (r.value->>0)::float8
          OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@without::jsonb) w
+      WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND attrs ?& @known::text[]
 ORDER BY external_id DESC
 LIMIT @lim;
 
@@ -144,7 +154,11 @@ WHERE source = @source AND category = @category
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each(@ranges::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) < (r.value->>0)::float8
-         OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8);
+         OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@without::jsonb) w
+      WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND attrs ?& @known::text[];
 
 -- name: GemFacets :many
 -- The values each choice attr takes among the gems the other filters let
@@ -170,6 +184,10 @@ WHERE g.source = @source AND g.category = @category AND g.attrs->>f.key <> ''
       SELECT 1 FROM jsonb_each(@ranges::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((g.attrs->>r.key)::float8, 0) < (r.value->>0)::float8
          OR (r.value->>1)::float8 > 0 AND COALESCE((g.attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@without::jsonb) w
+      WHERE COALESCE(g.attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND g.attrs ?& @known::text[]
 GROUP BY 1, 2, 3
 ORDER BY 1, 2, 3;
 
@@ -189,6 +207,10 @@ WHERE source = @source AND category = @category
       SELECT 1 FROM jsonb_each(@ranges::jsonb) r
       WHERE (r.value->>0)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) < (r.value->>0)::float8
          OR (r.value->>1)::float8 > 0 AND COALESCE((attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@without::jsonb) w
+      WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND attrs ?& @known::text[]
 GROUP BY buy
 ORDER BY buy;
 
