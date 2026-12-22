@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
 import { t } from '../i18n'
 
@@ -57,6 +57,20 @@ const listShown = computed(
     open.value &&
     (matches.value.length > 0 || (!!props.allowFree && !!query.value.trim())),
 )
+
+// The list hangs below the field, so in a panel that scrolls (the filter
+// sidebar) it may open out of sight: bring it into view, with the field still
+// above it (its scroll margin).
+const list = ref<HTMLElement>()
+watch(listShown, async (shown) => {
+  if (!shown) return
+  await nextTick()
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  list.value?.scrollIntoView({
+    block: 'nearest',
+    behavior: still ? 'auto' : 'smooth',
+  })
+})
 
 function add(value: string) {
   const v = value.trim()
@@ -151,8 +165,9 @@ function move(step: number) {
     </div>
     <ul
       v-if="listShown"
+      ref="list"
       role="listbox"
-      class="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-lg bg-surface p-1 shadow-raised"
+      class="absolute z-20 mt-1 scroll-mt-16 scroll-mb-4 max-h-64 w-full overflow-auto rounded-lg bg-surface p-1 shadow-raised"
     >
       <li
         v-for="(option, index) in matches"
