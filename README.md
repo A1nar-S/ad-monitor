@@ -47,6 +47,15 @@ Alerts go to your DMs, or to `channel:`.
 http://127.0.0.1:8080, log in with `/dashboard`. Price watches: **Price watches → New watch**, paste a product
 page, click the price, pick a rule.
 
+## Claude connector
+Ask Claude for a car, on the phone too: "a diesel 4x4 wagon under 8000 € that has been on sale for months". The site is
+a connector itself (an MCP server) at `<PUBLIC_URL>/mcp`: on claude.ai, open Connectors, Add → Add custom connector,
+that address, no sign-in. It then works in Claude's phone and desktop apps as well. In Claude Code:
+`claude mcp add --transport http cars <PUBLIC_URL>/mcp`.
+
+It tells what the gem finder shows guests, from the database: it never asks ss.com, and changes nothing. If Claude
+cannot connect, see the Cloudflare note in [deploy/README.md](deploy/README.md).
+
 ## Monitoring
 
 - Prometheus: http://127.0.0.1:9090

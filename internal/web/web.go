@@ -88,6 +88,7 @@ type server struct {
 	checking checkLimiter
 	checks   checkCache
 	exports  exportLimiter
+	asks     exportLimiter // the connector's, whose callers cannot be told apart either
 }
 
 type ctxKey struct{}
@@ -121,6 +122,9 @@ func New(cfg Config) http.Handler {
 			cfg.Overview.ServeHTTP(w, r)
 		})))
 	}
+	s.routeMCP(mux)
+	// Not the app's page: programs look here for how to sign in.
+	mux.Handle("/.well-known/", http.NotFoundHandler())
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { writeError(w, http.StatusNotFound, "no such endpoint") })
 	if cfg.WebDir != "" {
 		mux.Handle("/", spa(cfg.WebDir))

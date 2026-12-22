@@ -24,6 +24,11 @@ must stay allowed).
 2. Zero Trust → Networks → Tunnels → create a Cloudflared tunnel; copy the token after `--token`.
 3. Tunnel → Published application routes: subdomain of your choice → `http://api:8080`. Nothing else.
 4. Domain: Always Use HTTPS on; WAF rate limit on `/api/login` (10 req / 10 s per IP → Block); Bot Fight Mode on.
+5. Only if the Claude connector (`/mcp`) cannot connect: Security → Analytics → Events shows whether Bot Fight Mode
+   stopped it. Its exceptions are IP Access rules (Allow), which take /24 ranges: those Claude's connectors call from
+   ([list](https://platform.claude.com/docs/en/api/ip-addresses)) are `160.79.104.0/21` and `153.61.216.0/21`, so
+   `160.79.104.0/24` to `160.79.111.0/24` and `153.61.216.0/24` to `153.61.223.0/24`. An Allow rule also skips the
+   rate limit above for them. "Block AI bots", if on, may stop it too.
 
 ## App
 

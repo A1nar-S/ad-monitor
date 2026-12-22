@@ -161,6 +161,17 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   then one per 3 s. `flags`/`pluses` are `[]` when the text was read and mentions none, missing when it was not read.
   Photos (`attrs["photos"]`) are kept since an ad's page is read for them; ads read before have the list's one until
   their page is read again. It reads the database only.
+- **Claude connector** (`POST /mcp`, `internal/web/mcp.go` the protocol, `mcptools.go` the tools; on with the gem finder):
+  an MCP server in the api service, for Claude on the phone, claude.ai and Claude Code. Three tools: `find_cars` (the finder's
+  filters, a page of 24), `car_filters` (values in use, with counts) and `car_ads` (up to 6 ads by link: verdict and redacted
+  text; the newest where ss.com reused an address, `gems.Service.At`). Filters and their descriptions come from the
+  category's `Spec`, so a new field is there at once. Written by hand rather than with an SDK: stateless, one JSON answer a
+  POST, no streams or sessions. It speaks the versions that begin with `initialize` (2025-03-26 to 2025-11-25) and
+  2026-07-28, which has no handshake. No sign-in: it tells what guests see. It reads the database only, never a site, so an
+  ad not rated yet is referred to the `/check` page. The Origin is not checked: only `application/json` is taken, which a page of
+  another site cannot send without a preflight, and no cookie is read. All callers together get 20 calls at once,
+  then one per 3 s (the export's rate, counted apart). `/.well-known/` answers 404, not the app's page: clients look there for how to sign in.
+  A mistake in the arguments is told in the tool's answer, so that the assistant corrects it.
 - **Time on sale and past prices**: `listings.first_seen_at` survives renewals, `past_prices` keeps each price an ad gave up
   (and when it was last seen at it), from migration 0009 on; no request is made for either. `gems.Item.Past` joins an ad with
   the earlier ones of its fingerprint: those that ended before the next appeared, and only while no other one is for sale
@@ -514,6 +525,8 @@ offsets) with `clamp_min(..., 0)`. The Container rule covers any compose project
 - Anything against a real Discord token: delivery, slash-command registration, autocomplete, select menus. The full
   Docker stack was run on 2026-11-08: dashboard login, search create/validate and the overview's admin check worked end to
   end; the bot and the notifier wait for a real `DISCORD_BOT_TOKEN`.
+- The Claude connector in Claude's own apps, which call it over the internet: Claude Code connected to a local one on
+  2026-12-23, and the tools were called by hand. Cloudflare's Bot Fight Mode may stop it (`deploy/README.md`).
 - Telegram does not exist yet: one more `Notifier` plus a bot adapter implementing `bot.Messenger`.
 
 ## Running it

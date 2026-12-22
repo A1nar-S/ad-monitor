@@ -127,6 +127,13 @@ ORDER BY
   score DESC, price_value ASC, external_id
 LIMIT @lim OFFSET @off;
 
+-- name: GemsAt :many
+-- The gems at some addresses, by listing ID, newest first: ss.com gives an
+-- ended ad's address to a new one.
+SELECT * FROM gems
+WHERE source = @source AND category = @category AND url = ANY(@urls::text[])
+ORDER BY external_id DESC;
+
 -- name: ExportGems :many
 -- ListGems for programs: only what the export gives, by listing ID, which no
 -- scan changes, from the one before @before on. Keep the filters in step

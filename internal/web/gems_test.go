@@ -20,6 +20,7 @@ type fakeGems struct {
 	query    gems.Query
 	export   gems.ExportQuery
 	exports  int
+	at       []string
 }
 
 func (f *fakeGems) CheckRequest(context.Context, string, string, gems.Mode) error {
@@ -51,6 +52,10 @@ func (f *fakeGems) Export(_ context.Context, _, category string, q gems.ExportQu
 	f.category, f.export = category, q
 	f.exports++
 	return gems.Export{Items: []json.RawMessage{json.RawMessage(`{"id":"1"}`)}, Total: 1}, nil
+}
+func (f *fakeGems) At(_ context.Context, _, _ string, urls []string) (map[string]gems.Ad, error) {
+	f.at = urls
+	return map[string]gems.Ad{"https://www.ss.com/1": {Gem: gems.Gem{Heading: "BMW 520", URL: "https://www.ss.com/1", Buy: "check", PriceValue: 900, Lines: []gems.Line{{Key: "price", Label: "Too cheap"}}}, Text: "Labs auto"}}, nil
 }
 func (*fakeGems) Category(id string) (gems.Category, bool) {
 	if id == "cars" {

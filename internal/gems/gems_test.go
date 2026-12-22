@@ -554,6 +554,15 @@ func TestExport(t *testing.T) {
 		return e, items
 	}
 
+	if _, err := svc.pool.Exec(ctx, `UPDATE gems SET url = 'https://x/reused' WHERE external_id IN ('100', '200')`); err != nil {
+		t.Fatal(err)
+	}
+	at, err := svc.At(ctx, "site", "things", []string{"https://x/reused", "https://x/none"})
+	if ad := at["https://x/reused"]; err != nil || len(at) != 1 || ad.ExternalID != "200" || ad.Attrs["colour"] != "red" || len(ad.Components) == 0 ||
+		!strings.HasPrefix(ad.Text, "Labs, zvanīt […]") || strings.Contains(ad.Text, "WAUZZZ") || strings.Contains(ad.Text, "29123456") {
+		t.Errorf("at an address two ads had: %+v, %v; want the newer one, without contact details", at, err)
+	}
+
 	e, items := export(ExportQuery{})
 	if e.Total != 8 || len(items) != 8 || e.NextCursor != nil {
 		t.Fatalf("all: %d of %d, next %v", len(items), e.Total, e.NextCursor)

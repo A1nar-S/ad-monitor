@@ -3,7 +3,6 @@ package web
 import (
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -61,11 +60,7 @@ func (s *server) exportGems(w http.ResponseWriter, r *http.Request, o subscripti
 	if p.get("limit") != "" {
 		q.Limit = int(p.num("limit"))
 	}
-	for k := range v {
-		if !p.read[k] && !slices.Contains([]string{"source", "category", "lang"}, k) {
-			p.bad = "unknown parameter " + strconv.Quote(k)
-		}
-	}
+	p.strict("source", "category", "lang")
 	if p.bad != "" {
 		writeError(w, http.StatusBadRequest, p.bad)
 		return

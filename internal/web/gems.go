@@ -23,6 +23,7 @@ type Gems interface {
 	LatestScan(ctx context.Context, source, category string) (gems.Scan, bool, error)
 	List(ctx context.Context, source, category string, q gems.Query) (gems.Page, error)
 	Export(ctx context.Context, source, category string, q gems.ExportQuery) (gems.Export, error)
+	At(ctx context.Context, source, category string, urls []string) (map[string]gems.Ad, error)
 	Category(id string) (gems.Category, bool)
 }
 
@@ -256,6 +257,16 @@ func (p *gemParams) num(key string) float64 {
 		return 0
 	}
 	return n
+}
+
+// strict makes parameters neither read nor in others an error, as a misspelt
+// filter would let everything through.
+func (p *gemParams) strict(others ...string) {
+	for k := range p.v {
+		if !p.read[k] && !slices.Contains(others, k) {
+			p.bad = "unknown parameter " + strconv.Quote(k)
+		}
+	}
 }
 
 // filters: ?buy=&minPrice=&maxPrice=&detailed=1&q= (words the ad's text must

@@ -422,28 +422,55 @@ func (s *Service) List(ctx context.Context, source, category string, q Query) (P
 		p.Buys = append(p.Buys, Facet{Value: r.Buy, Count: int(r.N)})
 	}
 	for _, r := range rows {
-		g := Gem{
-			ExternalID: r.ExternalID, Heading: r.Heading, Title: r.Title, URL: r.Url, ImageURL: r.ImageUrl,
-			Price: r.Price, PriceValue: r.PriceValue, PriceDiff: r.PriceDiff, Buy: r.Buy, Score: int(r.DisplayScore),
-			Overall: r.Overall, Detailed: r.Detailed,
-			Fields: []events.Field{}, Lines: []Line{}, Components: []Component{}, Attrs: map[string]any{},
-		}
-		if r.LastSeen.Valid {
-			g.LastSeen = &r.LastSeen.Time
-		}
-		_ = json.Unmarshal(r.Fields, &g.Fields)
-		_ = json.Unmarshal(r.Lines, &g.Lines)
-		_ = json.Unmarshal(r.Components, &g.Components)
-		_ = json.Unmarshal(r.Attrs, &g.Attrs)
-		if q.Lang != "" {
-			var tr map[string]Text
-			if json.Unmarshal(r.Translations, &tr) == nil {
-				g.translate(tr, q.Lang)
-			}
-		}
-		p.Items = append(p.Items, g)
+		p.Items = append(p.Items, storedGem(r, q.Lang))
 	}
 	return p, nil
+}
+
+// storedGem is a gem as the database has it, its texts in lang ("" = English).
+func storedGem(r gemsdb.Gem, lang string) Gem {
+	g := Gem{
+		ExternalID: r.ExternalID, Heading: r.Heading, Title: r.Title, URL: r.Url, ImageURL: r.ImageUrl,
+		Price: r.Price, PriceValue: r.PriceValue, PriceDiff: r.PriceDiff, Buy: r.Buy, Score: int(r.DisplayScore),
+		Overall: r.Overall, Detailed: r.Detailed,
+		Fields: []events.Field{}, Lines: []Line{}, Components: []Component{}, Attrs: map[string]any{},
+	}
+	if r.LastSeen.Valid {
+		g.LastSeen = &r.LastSeen.Time
+	}
+	_ = json.Unmarshal(r.Fields, &g.Fields)
+	_ = json.Unmarshal(r.Lines, &g.Lines)
+	_ = json.Unmarshal(r.Components, &g.Components)
+	_ = json.Unmarshal(r.Attrs, &g.Attrs)
+	if lang != "" {
+		var tr map[string]Text
+		if json.Unmarshal(r.Translations, &tr) == nil {
+			g.translate(tr, lang)
+		}
+	}
+	return g
+}
+
+// Ad is a gem with what its ad says, without contact details.
+type Ad struct {
+	Gem
+	Text string // "" until its page is read
+}
+
+// At returns the gems at some addresses, by address; the newest where one
+// was another ad's before. It reads the database only.
+func (s *Service) At(ctx context.Context, source, category string, urls []string) (map[string]Ad, error) {
+	rows, err := s.q.GemsAt(ctx, gemsdb.GemsAtParams{Source: source, Category: category, Urls: urls})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]Ad{}
+	for _, r := range rows {
+		if _, newer := out[r.Url]; !newer {
+			out[r.Url] = Ad{Gem: storedGem(r, ""), Text: redact(r.Description)}
+		}
+	}
+	return out, nil
 }
 
 // maxWords is how many of a query's words are looked for.

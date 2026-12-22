@@ -596,6 +596,66 @@ func (q *Queries) GemListFacets(ctx context.Context, arg GemListFacetsParams) ([
 	return items, nil
 }
 
+const gemsAt = `-- name: GemsAt :many
+SELECT source, external_id, scan_id, title, url, image_url, price, price_value, buy, score, overall, fields, detailed, display_score, price_diff, components, category, heading, attrs, lines, translations, search_text, photos, description, last_seen FROM gems
+WHERE source = $1 AND category = $2 AND url = ANY($3::text[])
+ORDER BY external_id DESC
+`
+
+type GemsAtParams struct {
+	Source   string
+	Category string
+	Urls     []string
+}
+
+// The gems at some addresses, by listing ID, newest first: ss.com gives an
+// ended ad's address to a new one.
+func (q *Queries) GemsAt(ctx context.Context, arg GemsAtParams) ([]Gem, error) {
+	rows, err := q.db.Query(ctx, gemsAt, arg.Source, arg.Category, arg.Urls)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Gem
+	for rows.Next() {
+		var i Gem
+		if err := rows.Scan(
+			&i.Source,
+			&i.ExternalID,
+			&i.ScanID,
+			&i.Title,
+			&i.Url,
+			&i.ImageUrl,
+			&i.Price,
+			&i.PriceValue,
+			&i.Buy,
+			&i.Score,
+			&i.Overall,
+			&i.Fields,
+			&i.Detailed,
+			&i.DisplayScore,
+			&i.PriceDiff,
+			&i.Components,
+			&i.Category,
+			&i.Heading,
+			&i.Attrs,
+			&i.Lines,
+			&i.Translations,
+			&i.SearchText,
+			&i.Photos,
+			&i.Description,
+			&i.LastSeen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertGem = `-- name: InsertGem :exec
 INSERT INTO gems (source, category, external_id, scan_id, title, url, image_url, price, price_value, buy, score,
                   display_score, price_diff, heading, overall, fields, components, detailed, attrs, lines, translations,
