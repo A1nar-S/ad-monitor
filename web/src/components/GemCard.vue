@@ -2,7 +2,9 @@
 import { computed, ref } from 'vue'
 import {
   ArrowUpRight,
+  CalendarDays,
   Check,
+  ChartNoAxesColumn,
   ChevronDown,
   CircleAlert,
   ClipboardCheck,
@@ -18,8 +20,17 @@ import {
   Wrench,
   X,
 } from 'lucide-vue-next'
-import type { Gem, GemBuy, GemField, GemLine, GemSpec, GemTone } from '../api'
-import { formatNumber, formatRelative, t, tKey } from '../i18n'
+import {
+  priceHistoryUrl,
+  type Gem,
+  type GemBuy,
+  type GemField,
+  type GemLine,
+  type GemSpec,
+  type GemTone,
+  type PastPrice,
+} from '../api'
+import { formatDate, formatNumber, formatRelative, t, tKey } from '../i18n'
 
 // One rated listing: photo, price against the market, the verdict and its
 // score, the specs its category shows, and on demand how the score was made.
@@ -73,7 +84,7 @@ const specs = computed(() =>
   props.spec.fields
     .filter((f) => f.card)
     .flatMap((f) => {
-      const v = props.gem.attrs[f.key]
+      const v = props.gem.attrs[f.key] as string | number | boolean | string[]
       const all = Array.isArray(v) ? v : [v]
       return all
         .filter((x) => x !== undefined && x !== 'unknown')
@@ -105,6 +116,48 @@ function specText(f: GemField, v: string | number | boolean) {
 const specTitle = (f: GemField, v: string | number | boolean) =>
   tKey(`gems.valueHints.${f.key}.${v}`, '') ||
   (Array.isArray(props.gem.attrs[f.key]) ? t('gems.fromAdText') : undefined)
+
+// How long it has been for sale, at least: coloured when the score counts it
+// against the car.
+const onSale = computed(() => {
+  const days = props.gem.attrs.days_on_sale
+  if (typeof days !== 'number') return null
+  const n = Math.floor(days)
+  const long = props.gem.components.find((c) => c.key === 'on_sale')
+  const line = props.gem.lines.find((l) => l.key === 'on_sale')
+  return {
+    text: n > 0 ? t('gems.onSale', { n }) : t('gems.onSaleToday'),
+    tone:
+      long && long.points < 0
+        ? toneClass[line?.tone ?? 'mixed']
+        : 'text-gray-500 ring-transparent',
+  }
+})
+// "8 890 → 8 390 €": the first price it was seen at and today's, each one
+// between on hover.
+const priceHistory = computed(() => {
+  const past = props.gem.attrs.price_history as PastPrice[] | undefined
+  if (!past?.length) return null
+  const now = props.gem.priceValue
+  const euros = (p: number) => `${formatNumber(p)} €`
+  return {
+    text: t('gems.priceChanges', {
+      n: past.length,
+      first: formatNumber(past[0]!.price),
+      now: euros(now),
+    }),
+    title: past
+      .map((p) =>
+        t('gems.priceUntil', {
+          price: euros(p.price),
+          date: formatDate(p.seen, { dateStyle: 'medium' }),
+        }),
+      )
+      .join('\n'),
+    tone: now < past[0]!.price ? 'text-success-700' : 'text-gray-700',
+  }
+})
+const historyUrl = computed(() => priceHistoryUrl(props.gem.url))
 
 // The breakdown in score points: from the neutral 50, what each part adds
 // or takes (the backend's share of the total), rounded so the parts add up to
@@ -152,6 +205,7 @@ const icons: Record<string, typeof Tag> = {
   gearbox: Joystick,
   reliability: Wrench,
   equipment: ListChecks,
+  on_sale: CalendarDays,
 }
 const toneClass: Record<GemTone, string> = {
   great: 'bg-success-50 text-success-700 ring-success-100',
@@ -253,6 +307,22 @@ const iconTone: Record<GemTone, string> = {
             t('gems.lastSeen', { when: formatRelative(gem.lastSeen) })
           }}
         </li>
+        <li
+          v-if="onSale"
+          class="inline-flex items-center gap-1 rounded px-1 py-0.5 tabular-nums ring-1 ring-inset"
+          :class="onSale.tone"
+          :title="t('gems.onSaleHint')"
+        >
+          <CalendarDays :size="12" />{{ onSale.text }}
+        </li>
+        <li
+          v-if="priceHistory"
+          class="inline-flex items-center gap-1 px-1 py-0.5 tabular-nums"
+          :class="priceHistory.tone"
+          :title="priceHistory.title"
+        >
+          <Tag :size="12" />{{ priceHistory.text }}
+        </li>
       </ul>
 
       <div v-if="rated" class="mt-3 flex items-center gap-3">
@@ -296,19 +366,31 @@ const iconTone: Record<GemTone, string> = {
         </p>
       </div>
 
-      <button
-        v-if="rated"
-        class="mt-2 inline-flex items-center gap-1 self-start text-small font-medium text-brand-600 hover:underline"
-        :aria-expanded="open"
-        @click="open = !open"
-      >
-        {{ open ? t('gems.hide') : t('gems.breakdown') }}
-        <ChevronDown
-          :size="14"
-          class="transition-transform"
-          :class="{ 'rotate-180': open }"
-        />
-      </button>
+      <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+        <button
+          v-if="rated"
+          class="inline-flex items-center gap-1 text-small font-medium text-brand-600 hover:underline"
+          :aria-expanded="open"
+          @click="open = !open"
+        >
+          {{ open ? t('gems.hide') : t('gems.breakdown') }}
+          <ChevronDown
+            :size="14"
+            class="transition-transform"
+            :class="{ 'rotate-180': open }"
+          />
+        </button>
+        <a
+          v-if="historyUrl"
+          :href="historyUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex items-center gap-1 text-small font-medium text-brand-600 hover:underline"
+          :title="t('gems.priceHistoryHint')"
+        >
+          <ChartNoAxesColumn :size="14" />{{ t('gems.priceHistory') }}
+        </a>
+      </div>
 
       <div v-if="rated && open" class="mt-3 border-t border-gray-150 pt-3">
         <div

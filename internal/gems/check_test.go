@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/sources"
@@ -126,6 +127,48 @@ func TestCheck(t *testing.T) {
 	c := &Checker{Service: NewService(nil, things{}), Sources: sources.NewRegistry(&checkSite{})}
 	if _, _, _, err := c.Address("https://elsewhere/a"); !errors.Is(err, ErrNotAd) {
 		t.Errorf("another site's address: %v, want ErrNotAd", err)
+	}
+}
+
+// A checked ad is rated with its stored past, one that ended without.
+func TestCheckPast(t *testing.T) {
+	since := time.Now().AddDate(0, 0, -70)
+	stored := Item{Listing: thing("1", 7500, "red", 2020), Active: true, LastSeen: time.Now(), FirstSeen: since, OnSaleSince: since,
+		PastPrices: []PastPrice{{Price: 8000, Seen: since}}}
+	stored.Listing.URL = "https://x/a"
+	for name, tc := range map[string]struct {
+		price    float64
+		archived bool
+		err      error
+		want     []float64
+	}{
+		"cheaper by now":  {price: 7000, want: []float64{8000, 7500}},
+		"the same price":  {price: 7500, want: []float64{8000}},
+		"no answer":       {err: errors.New("timeout"), want: []float64{8000}},
+		"ended":           {price: 7500, archived: true},
+		"ended, and gone": {err: sources.ErrGone},
+	} {
+		site := &checkSite{page: sources.AdPage{Listing: thing("1", tc.price, "red", 2020), Archived: tc.archived}, err: tc.err}
+		c := &Checker{Service: NewService(nil, things{}), Store: &checkStore{[]Item{stored}}, Sources: sources.NewRegistry(site),
+			KeepAdPage: func(context.Context, events.AdPageRead) error { return nil }}
+		got, err := c.Check(context.Background(), "https://x/a", "site", "things")
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, past := got.item.Past(nil)
+		if at.IsZero() != (tc.want == nil) {
+			t.Errorf("%s: for sale since %v", name, at)
+		}
+		var prices []float64
+		for _, p := range past {
+			prices = append(prices, p.Price)
+		}
+		if !slices.Equal(prices, tc.want) {
+			t.Errorf("%s: past prices %v, want %v", name, prices, tc.want)
+		}
+	}
+	if len(stored.PastPrices) != 1 {
+		t.Errorf("the stored one changed: %v", stored.PastPrices)
 	}
 }
 

@@ -161,6 +161,15 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   then one per 3 s. `flags`/`pluses` are `[]` when the text was read and mentions none, missing when it was not read.
   Photos (`attrs["photos"]`) are kept since an ad's page is read for them; ads read before have the list's one until
   their page is read again. It reads the database only.
+- **Time on sale and past prices**: `listings.first_seen_at` survives renewals, `past_prices` keeps each price an ad gave up
+  (and when it was last seen at it), from migration 0009 on; no request is made for either. `gems.Item.Past` joins an ad with
+  the earlier ones of its fingerprint: those that ended before the next appeared, and only while no other one is for sale
+  (then they are two alike). `KeepHistories` hands a purged ad's past to its successor (`on_sale_since`). It is always
+  "at least": an ad was there before we first saw it. Gems get `days_on_sale` (a filter, two sorts) and `price_history`
+  (`[{price, seen}]`, missing when the price never changed), both in the export too. The score's `on_sale` part
+  (`deals/onsale.go`) is the gem finder's only, not the alerts': unsold for 60 days −0.5, for 120 or while cheap −1; a
+  cut of 2% or more in the last 30 days is only told. Older prices are linked to at tirgusdati.lv: its terms forbid
+  automated collection without written permission, so nothing of ours reads it.
 - **Check a listing** (`gems.Checker`, `GET /api/gems/check?url=`, the dashboard's page `/check`, also `/msg/…`: swap the
   domain in an ss.com link; guests too): reads the ad's page now (`sources.AdReader`) and rates it as the finder would,
   against the stored ads of its make and model. It says when the ad ended or its link was another ad, and reports those

@@ -6,6 +6,7 @@ package cars
 
 import (
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -41,6 +42,8 @@ func (Category) Spec() gems.Spec {
 			{Key: "mileage_km", Kind: gems.Range, Control: "max", Unit: "km", Card: true, Known: true},
 			{Key: "engine_l", Kind: gems.Range, Control: "range", Unit: "l", Card: true},
 			{Key: "fuel", Kind: gems.Choice, Control: "chips", Card: true},
+			// The card shows it its own way, with price_history.
+			{Key: "days_on_sale", Kind: gems.Range, Control: "range"},
 			{Key: "gearbox", Kind: gems.Choice, Control: "chips", Detail: true, Card: true},
 			{Key: "drive", Kind: gems.Choice, Control: "chips", Detail: true, Card: true},
 			{Key: "equipment", Kind: gems.List, Control: gems.Has, Detail: true, Options: deals.EquipmentNames()},
@@ -56,6 +59,8 @@ func (Category) Spec() gems.Spec {
 		Sorts: []gems.Sort{
 			{ID: "year", Key: "year", Desc: true},
 			{ID: "mileage", Key: "mileage_km"},
+			{ID: "latest", Key: "days_on_sale"},
+			{ID: "longest", Key: "days_on_sale", Desc: true},
 		},
 	}
 }
@@ -120,7 +125,7 @@ func (Category) Rater(src sources.Source, items []gems.Item) (gems.Rater, bool) 
 	if !ok {
 		return nil, false
 	}
-	r := &rater{byModel: map[string][]int{}, terms: ads.CarTerm, isCar: ads.RateableCar}
+	r := &rater{byModel: map[string][]int{}, byPrint: map[string][]int{}, terms: ads.CarTerm, isCar: ads.RateableCar, now: time.Now()}
 	for _, it := range items {
 		r.cars = append(r.cars, car{item: it})
 		i := len(r.cars) - 1
@@ -128,6 +133,9 @@ func (Category) Rater(src sources.Source, items []gems.Item) (gems.Rater, bool) 
 		if r.cars[i].ok {
 			k := modelKey(r.cars[i].car)
 			r.byModel[k] = append(r.byModel[k], i)
+		}
+		if fp := it.Listing.Fingerprint; fp != "" {
+			r.byPrint[fp] = append(r.byPrint[fp], i)
 		}
 	}
 	return r, true
@@ -142,8 +150,10 @@ const peerYears = 2
 type rater struct {
 	cars    []car
 	byModel map[string][]int // make|model, lower-cased -> indexes into cars
+	byPrint map[string][]int // fingerprint -> indexes into cars
 	terms   deals.Terms
 	isCar   func(events.ListingDiscovered) bool
+	now     time.Time
 }
 
 type car struct {
@@ -191,7 +201,9 @@ func (r *rater) Rate(i int) (gems.Rated, bool) {
 		}
 		peers = append(peers, p.peer)
 	}
+	since, past := c.item.Past(r.sameCar(i))
 	ratings := deals.Rate(c.car, peers)
+	ratings.OnSale = rateOnSale(since, r.now, c.car.Price, past, ratings.Price)
 	if ratings.Price == nil && ratings.Engine == nil {
 		return gems.Rated{}, false
 	}
@@ -205,6 +217,14 @@ func (r *rater) Rate(i int) (gems.Rated, bool) {
 		Item: i, Score: score, Display: deals.Display(score), Buy: buyNames[b],
 		Heading: heading(c.car), Overall: overall, Fields: deals.FieldsOf(ratings),
 		Candidate: deals.Candidate(ratings), Attrs: attrsOf(c.car, c.item.Listing, ratings),
+	}
+	if !since.IsZero() {
+		// Down to a tenth, so it never says more than it was; not 0, which the
+		// filters take for unknown.
+		x.Attrs["days_on_sale"] = max(0.1, math.Floor(r.now.Sub(since).Hours()/24*10)/10)
+	}
+	if len(past) > 0 {
+		x.Attrs["price_history"] = past
 	}
 	text, _ := c.item.Listing.Str(deals.TextAttr)
 	x.Text = strings.Join([]string{x.Heading, c.item.Listing.Title, text}, " ")
@@ -234,6 +254,29 @@ func (r *rater) Rate(i int) (gems.Rated, bool) {
 		x.Translations[string(l)] = t
 	}
 	return x, true
+}
+
+// sameCar are the other ads of car i's fingerprint.
+func (r *rater) sameCar(i int) []gems.Item {
+	var out []gems.Item
+	for _, j := range r.byPrint[r.cars[i].item.Listing.Fingerprint] {
+		if j != i {
+			out = append(out, r.cars[j].item)
+		}
+	}
+	return out
+}
+
+func rateOnSale(since, now time.Time, price float64, past []gems.PastPrice, p *deals.PriceRating) *deals.OnSaleRating {
+	asked := make([]deals.AskedPrice, len(past))
+	for i, x := range past {
+		asked[i] = deals.AskedPrice(x)
+	}
+	o, ok := deals.RateOnSale(since, now, price, asked, p)
+	if !ok {
+		return nil
+	}
+	return &o
 }
 
 // linesOf are the verdict lines of r in l, as the gems store them.

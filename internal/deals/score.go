@@ -16,12 +16,13 @@ import (
 //	gearbox     1.5  as the engine, without wear
 //	reliability 1.5  RateReliability: how often the model fails inspection at the first attempt (failrate.go)
 //	equipment   1.5  against similar ads 2 × beaten share − 1; else well +1, basic −1
+//	on_sale     1    RateOnSale: unsold for 60 days −0.5, for 120 or cheap −1; else 0 (gem finder only)
 //
 // wear = clamp(km / 200 000, 0.5, 1.5) (1 with no mileage): a risky engine
 // that has done many km is closer to its failure. S ≥ 4 is a good buy (a
 // fair price and a durable engine and gearbox are not enough: it needs a
 // price below similar ads or good equipment too), S ≤ −2 a bad one; at
-// least two parts must be known.
+// least two parts besides the time on sale must be known.
 const (
 	weightPrice     = 3.0
 	weightMileage   = 2.0
@@ -30,6 +31,7 @@ const (
 	weightGearbox   = 1.5
 	weightReliable  = 1.5
 	weightEquipment = 1.5
+	weightOnSale    = 1.0
 
 	wearKm = 200000.0
 
@@ -40,7 +42,7 @@ const (
 
 // Component is one thing's part in the score.
 type Component struct {
-	Key    string  `json:"key"` // price, mileage, inspection, engine, gearbox, reliability, equipment
+	Key    string  `json:"key"` // price, mileage, inspection, engine, gearbox, reliability, equipment, on_sale
 	X      float64 `json:"x"`   // −1..+1 (a worn risky engine down to −1.5)
 	Weight float64 `json:"weight"`
 	Points float64 `json:"points"` // Weight × X
@@ -138,6 +140,9 @@ func (r Ratings) ComponentsIn(l Lang) []Component {
 		}
 		add("equipment", weightEquipment, x, why)
 	}
+	if o := r.OnSale; o != nil {
+		add("on_sale", weightOnSale, o.X(), o.why(l))
+	}
 	return cs
 }
 
@@ -145,7 +150,11 @@ func (r Ratings) ComponentsIn(l Lang) []Component {
 // enough is known to say anything.
 func (r Ratings) judge(l Lang) (float64, []string, bool) {
 	cs := r.ComponentsIn(l)
-	if len(cs) < minKnown {
+	known := len(cs)
+	if r.OnSale != nil {
+		known-- // says nothing of the car itself
+	}
+	if known < minKnown {
 		return 0, nil, false
 	}
 	if r.Price != nil && r.Price.Verdict == Suspicious {

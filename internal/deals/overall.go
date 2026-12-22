@@ -26,6 +26,9 @@ type Ratings struct {
 	Gearbox     *Note
 	Reliability *ReliabilityRating
 	Equipment   *EquipmentRating
+	// OnSale is for the caller to add (RateOnSale): Rate does not know how
+	// long the ad has been there.
+	OnSale *OnSaleRating
 }
 
 // Rate gathers everything there is to say about c.

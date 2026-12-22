@@ -130,7 +130,17 @@ export type Gem = {
   components: GemComponent[]
   // The spec fields' values; unknown ones are missing. Also, for a mileage:
   // mileage_from_text (true), or mileage_in_text when the text gives another.
-  attrs: Record<string, string | number | boolean | string[]>
+  // Also price_history: the prices asked before (oldest first), when last seen.
+  attrs: Record<string, string | number | boolean | string[] | PastPrice[]>
+}
+export type PastPrice = { price: number; seen: string }
+
+// A page with the ad's older prices, kept by others. It is only linked to:
+// its terms do not allow programs to read it. null = it does not know the site.
+export function priceHistoryUrl(ad: string): string | null {
+  return /^https?:\/\/(www\.)?ss\.(com|lv)\//i.test(ad)
+    ? `https://tirgusdati.lv/vesture?q=${encodeURIComponent(ad)}`
+    : null
 }
 
 // One listing checked given its link: what its page says right now.

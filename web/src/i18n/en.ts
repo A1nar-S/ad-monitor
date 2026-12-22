@@ -386,7 +386,12 @@ const en = {
     sortBest: 'Best offers first',
     sortDiscount: 'Furthest below market',
     sortPrice: 'Cheapest first',
-    sorts: { year: 'Newest first', mileage: 'Fewest km first' },
+    sorts: {
+      year: 'Newest cars first',
+      mileage: 'Fewest km first',
+      latest: 'Latest listings first',
+      longest: 'Longest on sale first',
+    },
     buy: {
       good: 'Good offer',
       average: 'Average offer',
@@ -400,6 +405,7 @@ const en = {
       mileage_km: 'Mileage, km',
       engine_l: 'Engine, l',
       fuel: 'Fuel',
+      days_on_sale: 'Days on sale (at least)',
       gearbox: 'Gearbox',
       body: 'Body type',
       inspection: 'Technical inspection',
@@ -500,6 +506,7 @@ const en = {
       gearbox: 'Gearbox',
       reliability: 'Model at inspection',
       equipment: 'Equipment',
+      on_sale: 'Time on sale',
     },
     score: 'Score {score} of 100',
     breakdown: 'Why this score',
@@ -518,6 +525,18 @@ const en = {
     lastSeen: 'Last seen {when}',
     lastSeenHint:
       'When the site last listed it. The longer ago, the likelier the ad has ended.',
+    onSale: plural('On sale {n}+ day', 'On sale {n}+ days'),
+    onSaleToday: 'First seen under a day ago',
+    onSaleHint:
+      'Since we first saw this car for sale, also under an earlier ad. It may have been listed before that.',
+    priceChanges: plural(
+      '{first} → {now} · {n} change',
+      '{first} → {now} · {n} changes',
+    ),
+    priceUntil: '{price} until {date}',
+    priceHistory: 'Price history',
+    priceHistoryHint:
+      'Opens this ad on tirgusdati.lv, which may know its older prices',
     count: plural('{n} result', '{n} results'),
     emptyTitle: 'Nothing matches',
     emptyBody: 'Loosen the filters, or wait for the next fetch.',

@@ -56,6 +56,11 @@ type Item struct {
 	Active   bool
 	Detailed bool      // its ad page was read
 	LastSeen time.Time // when the source last listed it; zero = not known
+	// FirstSeen is when it was first seen, OnSaleSince when what it offers
+	// was, if an earlier listing of it is no longer stored; zero = not known.
+	// See Past.
+	FirstSeen, OnSaleSince time.Time
+	PastPrices             []PastPrice // oldest first
 }
 
 // Rater rates one scan's items, one at a time: a verdict's texts are many,

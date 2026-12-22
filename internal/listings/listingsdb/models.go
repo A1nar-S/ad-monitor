@@ -34,6 +34,8 @@ type Listing struct {
 	DetailedAt  pgtype.Timestamptz
 	Fingerprint string
 	SeenByFeed  bool
+	PastPrices  []byte
+	OnSaleSince pgtype.Timestamptz
 }
 
 type ListingsOutbox struct {

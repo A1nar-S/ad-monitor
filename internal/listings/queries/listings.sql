@@ -23,6 +23,13 @@ ON CONFLICT (source, external_id) DO UPDATE SET
     detailed_at  = CASE WHEN listings.title = EXCLUDED.title THEN listings.detailed_at END,
     location     = EXCLUDED.location,
     attrs        = EXCLUDED.attrs,
+    -- Another price: the old one joins the past ones. Of 50 the first stays
+    -- and the next goes.
+    past_prices  = CASE WHEN listings.price_value IS NULL OR listings.price_value IS NOT DISTINCT FROM EXCLUDED.price_value
+                        THEN listings.past_prices
+                        ELSE (CASE WHEN jsonb_array_length(listings.past_prices) < 50 THEN listings.past_prices
+                                   ELSE listings.past_prices - 1 END)
+                             || jsonb_build_object('price', listings.price_value, 'seen', listings.last_seen_at) END,
     price        = EXCLUDED.price,
     price_value  = EXCLUDED.price_value,
     image_url    = EXCLUDED.image_url,
@@ -52,6 +59,13 @@ ON CONFLICT (source, external_id) DO UPDATE SET
     detailed_at  = CASE WHEN listings.title = EXCLUDED.title THEN listings.detailed_at END,
     location     = EXCLUDED.location,
     attrs        = EXCLUDED.attrs,
+    -- Another price: the old one joins the past ones. Of 50 the first stays
+    -- and the next goes.
+    past_prices  = CASE WHEN listings.price_value IS NULL OR listings.price_value IS NOT DISTINCT FROM EXCLUDED.price_value
+                        THEN listings.past_prices
+                        ELSE (CASE WHEN jsonb_array_length(listings.past_prices) < 50 THEN listings.past_prices
+                                   ELSE listings.past_prices - 1 END)
+                             || jsonb_build_object('price', listings.price_value, 'seen', listings.last_seen_at) END,
     price        = EXCLUDED.price,
     price_value  = EXCLUDED.price_value,
     image_url    = EXCLUDED.image_url,
@@ -82,7 +96,8 @@ SELECT count(*) FROM listings WHERE source = @source AND external_id = ANY(@ids:
 -- compares with.
 SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
        (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
-       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at
+       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at, first_seen_at,
+       COALESCE(on_sale_since, first_seen_at)::timestamptz AS on_sale_since, past_prices
 FROM listings
 WHERE source = @source AND starts_with(location, @location::text) AND price_value IS NOT NULL;
 
@@ -127,6 +142,33 @@ FOR UPDATE SKIP LOCKED;
 -- name: MarkOutboxPublished :exec
 UPDATE listings_outbox SET published_at = now() WHERE id = ANY(@ids::bigint[]);
 
+-- name: KeepHistories :exec
+-- Before PurgeStaleListings, with the same age: an ad about to go hands when
+-- it was first seen and its prices to the next ad of the same item, the first
+-- one that appeared after it was last seen.
+UPDATE listings l
+SET on_sale_since = LEAST(l.on_sale_since, l.first_seen_at, h.since),
+    past_prices = h.prices || l.past_prices
+FROM (
+    SELECT heir.id, min(COALESCE(s.on_sale_since, s.first_seen_at)) AS since,
+           COALESCE(jsonb_agg(p.value ORDER BY (p.value->>'seen')::timestamptz)
+               FILTER (WHERE p.value->>'price' IS NOT NULL), '[]') AS prices
+    FROM listings s
+    CROSS JOIN LATERAL (
+        SELECT n.id FROM listings n
+        WHERE n.source = s.source AND n.fingerprint = s.fingerprint AND n.fingerprint <> ''
+          AND n.first_seen_at >= s.last_seen_at
+          AND n.last_seen_at >= now() - make_interval(secs => @older_than_seconds::float8)
+        ORDER BY n.first_seen_at, n.id
+        LIMIT 1
+    ) heir
+    CROSS JOIN LATERAL jsonb_array_elements(
+        s.past_prices || jsonb_build_object('price', s.price_value, 'seen', s.last_seen_at)) p
+    WHERE s.last_seen_at < now() - make_interval(secs => @older_than_seconds::float8)
+    GROUP BY heir.id
+) h
+WHERE l.id = h.id;
+
 -- name: PurgeStaleListings :execrows
 -- Keyed on last_seen_at, not first_seen_at: an ad that is still on a feed page
 -- must stay known, or the next scrape would announce it as new again.
@@ -169,7 +211,8 @@ FROM listings WHERE id = @id;
 -- The ads stored at an address, the one seen last first.
 SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
        (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
-       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at
+       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at, first_seen_at,
+       COALESCE(on_sale_since, first_seen_at)::timestamptz AS on_sale_since, past_prices
 FROM listings WHERE source = @source AND url = @url
 ORDER BY last_seen_at DESC, id DESC;
 
@@ -177,7 +220,8 @@ ORDER BY last_seen_at DESC, id DESC;
 -- StoredIn, of one make and model: what a single car is compared with.
 SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
        (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
-       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at
+       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at, first_seen_at,
+       COALESCE(on_sale_since, first_seen_at)::timestamptz AS on_sale_since, past_prices
 FROM listings
 WHERE source = @source AND starts_with(location, @location::text) AND price_value IS NOT NULL
   AND attrs->>'make' = @make::text AND attrs->>'model' = @model::text

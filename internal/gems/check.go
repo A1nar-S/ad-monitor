@@ -175,10 +175,19 @@ func (c *Checker) Check(ctx context.Context, url, source, category string) (Chec
 			switch {
 			case s.Listing.ExternalID == id:
 				it.Listing.Fingerprint = s.Listing.Fingerprint // made of the list's data, as the others'
+				it.FirstSeen, it.OnSaleSince, it.PastPrices = s.FirstSeen, s.OnSaleSince, s.PastPrices
+				if v := s.Listing.PriceValue; v != nil { // the page may ask another one by now
+					it.PastPrices = append(slices.Clone(it.PastPrices), PastPrice{Price: *v, Seen: s.LastSeen})
+				}
 			case out.Replaced == nil:
 				out.Replaced = &Replaced{Title: s.Listing.Title, Price: s.Listing.Price}
 			}
 		}
+	}
+
+	if out.Status != CheckActive {
+		// It is not for sale any more: the time since says nothing.
+		it.FirstSeen, it.OnSaleSince, it.PastPrices = time.Time{}, time.Time{}, nil
 	}
 
 	out.ForSale = cat.Belongs(src, it.Listing)

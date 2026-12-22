@@ -464,5 +464,8 @@ func FieldsIn(r Ratings, l Lang) []events.Field {
 	if r.Equipment != nil {
 		fs = append(fs, events.Field{Name: name[6], Value: r.Equipment.TextIn(l)})
 	}
+	if r.OnSale != nil {
+		fs = append(fs, events.Field{Name: name[8], Value: r.OnSale.TextIn(l)})
+	}
 	return fs
 }

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/A1nar-S/advertisiment-monitoring/internal/deals"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
@@ -358,5 +359,56 @@ func TestIdentify(t *testing.T) {
 	}
 	if _, ok := it.Listing.Attrs[deals.VINGenerationAttr]; ok {
 		t.Error("the listing itself changed")
+	}
+}
+
+func TestTimeOnSale(t *testing.T) {
+	now := time.Now()
+	seen := func(it gems.Item, first, last float64) gems.Item {
+		it.FirstSeen = now.Add(-time.Duration(first * 24 * float64(time.Hour)))
+		it.OnSaleSince, it.LastSeen = it.FirstSeen, now.Add(-time.Duration(last*24*float64(time.Hour)))
+		return it
+	}
+	old := seen(bmw("old", 12000), 80, 45)
+	old.Active, old.Listing.Fingerprint = false, "x"
+	again := seen(bmw("again", 11000), 40.26, 0)
+	again.Listing.Fingerprint = "x"
+	items := []gems.Item{again, seen(bmw("new", 11000), 0, 0), bmw("unknown", 11000), old}
+	for i := range 8 {
+		items = append(items, seen(bmw(string(rune('a'+i)), 11000+float64(i)*50), 20, 0))
+	}
+	r, ok := Category{}.Rater(site{}, items)
+	if !ok {
+		t.Fatal("no rater")
+	}
+	rate := func(i int) (gems.Rated, *gems.Line) {
+		t.Helper()
+		x, ok := r.Rate(i)
+		if !ok {
+			t.Fatalf("car %d not rated", i)
+		}
+		for _, l := range x.Lines {
+			if l.Key == "on_sale" {
+				return x, &l
+			}
+		}
+		return x, nil
+	}
+	x, line := rate(0)
+	if x.Attrs["days_on_sale"] != 80.0 || line == nil || line.Tone != "mixed" {
+		t.Errorf("reposted: %v days, line %+v; want 80 and a line", x.Attrs["days_on_sale"], line)
+	}
+	if past, _ := x.Attrs["price_history"].([]gems.PastPrice); len(past) != 1 || past[0].Price != 12000 {
+		t.Errorf("reposted: price history %v", x.Attrs["price_history"])
+	}
+	fresh, line := rate(1)
+	if fresh.Attrs["days_on_sale"] != 0.1 || line != nil || fresh.Attrs["price_history"] != nil {
+		t.Errorf("new: %v days, line %+v", fresh.Attrs["days_on_sale"], line)
+	}
+	if fresh.Score <= x.Score {
+		t.Errorf("score %v unsold for long, %v new", x.Score, fresh.Score)
+	}
+	if y, line := rate(2); y.Attrs["days_on_sale"] != nil || line != nil {
+		t.Errorf("not known since when: %v days, line %+v", y.Attrs["days_on_sale"], line)
 	}
 }

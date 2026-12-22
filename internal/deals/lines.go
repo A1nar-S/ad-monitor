@@ -33,7 +33,7 @@ var (
 // write as one "Good: 2.0d B47. Much more reliable…" line, with a tone for
 // the page to colour it by.
 type Line struct {
-	Key     string   `json:"key"` // price, mileage, inspection, engine, gearbox, reliability, equipment
+	Key     string   `json:"key"` // price, mileage, inspection, engine, gearbox, reliability, equipment, on_sale
 	Tone    Tone     `json:"tone"`
 	Label   string   `json:"label"`             // "Steal", "Low mileage", "Valid until 10.2028 (23 months left)"
 	Subject string   `json:"subject,omitempty"` // what is judged: the engine, the gearbox, the trim
@@ -106,6 +106,9 @@ func LinesIn(r Ratings, l Lang) []Line {
 	}
 	if r.Equipment != nil {
 		out = append(out, r.Equipment.line(l))
+	}
+	if r.OnSale != nil {
+		out = append(out, split("on_sale", r.OnSale.tone(), r.OnSale.TextIn(l)))
 	}
 	return out
 }

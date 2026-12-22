@@ -433,6 +433,16 @@ type StoredAd struct {
 	Active   bool
 	Detailed bool // its ad page was read
 	LastSeen time.Time
+	// FirstSeen is when it was first seen, OnSaleSince when its item was: an
+	// earlier ad of it, purged since, counts too.
+	FirstSeen, OnSaleSince time.Time
+	PastPrices             []PastPrice // oldest first
+}
+
+// PastPrice is a price an ad asked before, and when it was last seen at it.
+type PastPrice struct {
+	Price float64   `json:"price"`
+	Seen  time.Time `json:"seen"`
 }
 
 // StoredIn returns every stored ad of source with a price whose Location
@@ -470,7 +480,11 @@ func storedAds[R any](source string, rows []R, as func(R) listingsdb.StoredInRow
 		r := as(row)
 		l := fromRow(source, r.ExternalID, r.Feed, r.Title, r.Url, r.Location, r.Price, r.PriceValue, r.ImageUrl, r.Attrs, r.PostedAt)
 		l.Fingerprint = r.Fingerprint
-		out[i] = StoredAd{ID: r.ID, Listing: l, Active: r.IsActive, Detailed: r.Detailed, LastSeen: r.LastSeenAt.Time}
+		out[i] = StoredAd{
+			ID: r.ID, Listing: l, Active: r.IsActive, Detailed: r.Detailed, LastSeen: r.LastSeenAt.Time,
+			FirstSeen: r.FirstSeenAt.Time, OnSaleSince: r.OnSaleSince.Time,
+		}
+		_ = json.Unmarshal(r.PastPrices, &out[i].PastPrices)
 	}
 	return out
 }
@@ -511,11 +525,22 @@ func fromRow(source, externalID, feed, title, url, location, price string, price
 }
 
 // Purge deletes listings not seen on any feed for olderThan, and published
-// outbox entries older than a day.
+// outbox entries older than a day. What a listing says of its item's past
+// goes to the item's next one, if there is one.
 func (s *Service) Purge(ctx context.Context, olderThan time.Duration) (int64, error) {
-	n, err := s.q.PurgeStaleListings(ctx, olderThan.Seconds())
+	var n int64
+	// One transaction, so both go by the same now().
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		if err := q.KeepHistories(ctx, olderThan.Seconds()); err != nil {
+			return fmt.Errorf("keep histories: %w", err)
+		}
+		var err error
+		n, err = q.PurgeStaleListings(ctx, olderThan.Seconds())
+		return err
+	})
 	if err != nil {
-		return n, err
+		return 0, err
 	}
 	if _, err := s.q.PurgePublishedOutbox(ctx, (24 * time.Hour).Seconds()); err != nil {
 		return n, err

@@ -28,7 +28,7 @@ type phrases struct {
 	rating   map[Rating][2]string // engine, gearbox
 	mileage  [4]string            // low, usual, high, very high
 	class    map[string]string
-	fields   [8]string // overall, price, mileage, inspection, engine, gearbox, equipment, reliability
+	fields   [9]string // overall, price, mileage, inspection, engine, gearbox, equipment, reliability, time on sale
 	thousand string    // "k km"
 
 	// Price: label, position, median, scope.
@@ -69,6 +69,13 @@ type phrases struct {
 	mixedVersions [2]string // engine, gearbox: the mixed rating of one with versions
 	likely        string    // "%s, most likely": an engine or gearbox told by elimination
 
+	// Time on sale.
+	days          func(n int) string // "74 days", after "at least"
+	onSaleLong    string             // days
+	onSaleCheap   string             // days
+	onSaleCut     string             // cut
+	onSaleAlsoCut string             // after either of the first two: cut
+
 	// Why, for the overall line and the breakdown.
 	whyFairPrice      string
 	whySuspicious     string // gap
@@ -88,6 +95,9 @@ type phrases struct {
 	whyRarelyFails    string
 	whyWellEquipped   string
 	whyBasic          string
+	whyLongOnSale     string // days
+	whyCheapUnsold    string // days
+	whyCut            string // cut
 
 	overallGood  string // after a good buy
 	overallCheck string // after one too cheap to trust
@@ -104,7 +114,7 @@ var enPhrases = &phrases{
 	},
 	mileage:  [...]string{"Low mileage", "Usual mileage", "High mileage", "Very high mileage"},
 	class:    map[string]string{},
-	fields:   [...]string{"Overall", "Price verdict", "Mileage verdict", "Inspection verdict", "Engine verdict", "Gearbox verdict", "Equipment verdict", "Model verdict"},
+	fields:   [...]string{"Overall", "Price verdict", "Mileage verdict", "Inspection verdict", "Engine verdict", "Gearbox verdict", "Equipment verdict", "Model verdict", "Time on sale"},
 	thousand: "k km",
 
 	priceLine:       "%s: %s (%s; %s)",
@@ -148,6 +158,12 @@ var enPhrases = &phrases{
 	mixedVersions: [...]string{"Depends on the version", "Depends on the version"},
 	likely:        "%s, most likely",
 
+	days:          func(n int) string { return strconv.Itoa(n) + " " + enPlural(n, "day", "days") },
+	onSaleLong:    "Long on sale: unsold for at least %s. Buyers may have found something wrong, or it costs too much, so there may be room to haggle.",
+	onSaleCheap:   "Cheap, yet unsold: it costs less than similar ads, but has not sold in at least %s. Others have probably looked at it and walked away, so find out why.",
+	onSaleCut:     "Price cut lately: by %s in the last month, so the seller may take less still.",
+	onSaleAlsoCut: " The price fell by %s in the last month, so the seller may take less still.",
+
 	whyFairPrice:      "priced like similar ads",
 	whySuspicious:     "%s below similar ads, which usually means damage, a scam or a typo",
 	whyBelow:          "%s below similar ads",
@@ -166,6 +182,9 @@ var enPhrases = &phrases{
 	whyRarelyFails:    "such cars rarely fail inspection",
 	whyWellEquipped:   "well equipped",
 	whyBasic:          "basic equipment",
+	whyLongOnSale:     "unsold for at least %s",
+	whyCheapUnsold:    "cheap, yet unsold for at least %s",
+	whyCut:            "price cut by %s lately",
 
 	overallGood:  " Still have it inspected before paying.",
 	overallCheck: " Inspect it before anything else.",
@@ -184,7 +203,7 @@ var lvPhrases = &phrases{
 	class: map[string]string{
 		"budget": "budžeta", "mainstream": "vidējās klases", "premium": "premium klases", "luxury": "luksusa klases",
 	},
-	fields:   [...]string{"Kopvērtējums", "Cena", "Nobraukums", "Tehniskā apskate", "Dzinējs", "Ātrumkārba", "Aprīkojums", "Modelis apskatē"},
+	fields:   [...]string{"Kopvērtējums", "Cena", "Nobraukums", "Tehniskā apskate", "Dzinējs", "Ātrumkārba", "Aprīkojums", "Modelis apskatē", "Pārdošanas laiks"},
 	thousand: " tūkst. km",
 
 	priceLine:       "%s: %s (%s; %s)",
@@ -228,6 +247,12 @@ var lvPhrases = &phrases{
 	mixedVersions: [...]string{"Atkarīgs no versijas", "Atkarīga no versijas"},
 	likely:        "%s, visticamāk",
 
+	days:          func(n int) string { return strconv.Itoa(n) + " " + lvPlural(n, "dienu", "dienas") },
+	onSaleLong:    "Ilgi pārdošanā: nav pārdots vismaz %s. Iespējams, pircējiem kaut kas nav paticis vai cena ir par augstu, tāpēc var būt vieta kaulēties.",
+	onSaleCheap:   "Lēts, bet nav pārdots: maksā mazāk nekā līdzīgi, tomēr nav pārdots vismaz %s. Citi to, visticamāk, ir apskatījuši un atteikušies, tāpēc noskaidrojiet, kāpēc.",
+	onSaleCut:     "Cena nesen samazināta: pēdējā mēnesī par %s, tāpēc pārdevējs, iespējams, piekāpsies vēl.",
+	onSaleAlsoCut: " Pēdējā mēnesī cena samazināta par %s, tāpēc pārdevējs, iespējams, piekāpsies vēl.",
+
 	whyFairPrice:      "cena kā līdzīgiem sludinājumiem",
 	whySuspicious:     "%s lētāk par līdzīgiem; parasti tas nozīmē bojājumus, krāpšanu vai kļūdu",
 	whyBelow:          "%s lētāk par līdzīgiem",
@@ -246,6 +271,9 @@ var lvPhrases = &phrases{
 	whyRarelyFails:    "šādi auto reti neiziet apskati",
 	whyWellEquipped:   "labi aprīkots",
 	whyBasic:          "pamata aprīkojums",
+	whyLongOnSale:     "nav pārdots vismaz %s",
+	whyCheapUnsold:    "lēts, bet nav pārdots vismaz %s",
+	whyCut:            "cena nesen samazināta par %s",
 
 	overallGood:  " Pirms maksājat, tomēr ļaujiet to pārbaudīt meistaram.",
 	overallCheck: " Vispirms to rūpīgi pārbaudiet.",

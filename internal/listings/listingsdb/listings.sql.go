@@ -317,6 +317,39 @@ func (q *Queries) InsertOutbox(ctx context.Context, payload []byte) error {
 	return err
 }
 
+const keepHistories = `-- name: KeepHistories :exec
+UPDATE listings l
+SET on_sale_since = LEAST(l.on_sale_since, l.first_seen_at, h.since),
+    past_prices = h.prices || l.past_prices
+FROM (
+    SELECT heir.id, min(COALESCE(s.on_sale_since, s.first_seen_at)) AS since,
+           COALESCE(jsonb_agg(p.value ORDER BY (p.value->>'seen')::timestamptz)
+               FILTER (WHERE p.value->>'price' IS NOT NULL), '[]') AS prices
+    FROM listings s
+    CROSS JOIN LATERAL (
+        SELECT n.id FROM listings n
+        WHERE n.source = s.source AND n.fingerprint = s.fingerprint AND n.fingerprint <> ''
+          AND n.first_seen_at >= s.last_seen_at
+          AND n.last_seen_at >= now() - make_interval(secs => $1::float8)
+        ORDER BY n.first_seen_at, n.id
+        LIMIT 1
+    ) heir
+    CROSS JOIN LATERAL jsonb_array_elements(
+        s.past_prices || jsonb_build_object('price', s.price_value, 'seen', s.last_seen_at)) p
+    WHERE s.last_seen_at < now() - make_interval(secs => $1::float8)
+    GROUP BY heir.id
+) h
+WHERE l.id = h.id
+`
+
+// Before PurgeStaleListings, with the same age: an ad about to go hands when
+// it was first seen and its prices to the next ad of the same item, the first
+// one that appeared after it was last seen.
+func (q *Queries) KeepHistories(ctx context.Context, olderThanSeconds float64) error {
+	_, err := q.db.Exec(ctx, keepHistories, olderThanSeconds)
+	return err
+}
+
 const knownIDs = `-- name: KnownIDs :many
 SELECT external_id FROM listings WHERE source = $1 AND external_id = ANY($2::text[]) AND seen_by_feed
 `
@@ -352,7 +385,8 @@ func (q *Queries) KnownIDs(ctx context.Context, arg KnownIDsParams) ([]string, e
 const listingsByURL = `-- name: ListingsByURL :many
 SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
        (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
-       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at
+       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at, first_seen_at,
+       COALESCE(on_sale_since, first_seen_at)::timestamptz AS on_sale_since, past_prices
 FROM listings WHERE source = $1 AND url = $2
 ORDER BY last_seen_at DESC, id DESC
 `
@@ -378,6 +412,9 @@ type ListingsByURLRow struct {
 	IsActive    bool
 	Detailed    bool
 	LastSeenAt  pgtype.Timestamptz
+	FirstSeenAt pgtype.Timestamptz
+	OnSaleSince pgtype.Timestamptz
+	PastPrices  []byte
 }
 
 // The ads stored at an address, the one seen last first.
@@ -406,6 +443,9 @@ func (q *Queries) ListingsByURL(ctx context.Context, arg ListingsByURLParams) ([
 			&i.IsActive,
 			&i.Detailed,
 			&i.LastSeenAt,
+			&i.FirstSeenAt,
+			&i.OnSaleSince,
+			&i.PastPrices,
 		); err != nil {
 			return nil, err
 		}
@@ -633,6 +673,13 @@ ON CONFLICT (source, external_id) DO UPDATE SET
     detailed_at  = CASE WHEN listings.title = EXCLUDED.title THEN listings.detailed_at END,
     location     = EXCLUDED.location,
     attrs        = EXCLUDED.attrs,
+    -- Another price: the old one joins the past ones. Of 50 the first stays
+    -- and the next goes.
+    past_prices  = CASE WHEN listings.price_value IS NULL OR listings.price_value IS NOT DISTINCT FROM EXCLUDED.price_value
+                        THEN listings.past_prices
+                        ELSE (CASE WHEN jsonb_array_length(listings.past_prices) < 50 THEN listings.past_prices
+                                   ELSE listings.past_prices - 1 END)
+                             || jsonb_build_object('price', listings.price_value, 'seen', listings.last_seen_at) END,
     price        = EXCLUDED.price,
     price_value  = EXCLUDED.price_value,
     image_url    = EXCLUDED.image_url,
@@ -683,7 +730,8 @@ func (q *Queries) StoreScanned(ctx context.Context, arg StoreScannedParams) (boo
 const storedIn = `-- name: StoredIn :many
 SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
        (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
-       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at
+       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at, first_seen_at,
+       COALESCE(on_sale_since, first_seen_at)::timestamptz AS on_sale_since, past_prices
 FROM listings
 WHERE source = $1 AND starts_with(location, $2::text) AND price_value IS NOT NULL
 `
@@ -709,6 +757,9 @@ type StoredInRow struct {
 	IsActive    bool
 	Detailed    bool
 	LastSeenAt  pgtype.Timestamptz
+	FirstSeenAt pgtype.Timestamptz
+	OnSaleSince pgtype.Timestamptz
+	PastPrices  []byte
 }
 
 // Every stored ad of a source with a price under a location prefix (cars:
@@ -739,6 +790,9 @@ func (q *Queries) StoredIn(ctx context.Context, arg StoredInParams) ([]StoredInR
 			&i.IsActive,
 			&i.Detailed,
 			&i.LastSeenAt,
+			&i.FirstSeenAt,
+			&i.OnSaleSince,
+			&i.PastPrices,
 		); err != nil {
 			return nil, err
 		}
@@ -753,7 +807,8 @@ func (q *Queries) StoredIn(ctx context.Context, arg StoredInParams) ([]StoredInR
 const storedLike = `-- name: StoredLike :many
 SELECT id, external_id, feed, location, title, url, price, price_value, image_url,
        (attrs || COALESCE(details, '{}'::jsonb))::jsonb AS attrs, posted_at, fingerprint, is_active,
-       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at
+       (detailed_at IS NOT NULL)::boolean AS detailed, last_seen_at, first_seen_at,
+       COALESCE(on_sale_since, first_seen_at)::timestamptz AS on_sale_since, past_prices
 FROM listings
 WHERE source = $1 AND starts_with(location, $2::text) AND price_value IS NOT NULL
   AND attrs->>'make' = $3::text AND attrs->>'model' = $4::text
@@ -784,6 +839,9 @@ type StoredLikeRow struct {
 	IsActive    bool
 	Detailed    bool
 	LastSeenAt  pgtype.Timestamptz
+	FirstSeenAt pgtype.Timestamptz
+	OnSaleSince pgtype.Timestamptz
+	PastPrices  []byte
 }
 
 // StoredIn, of one make and model: what a single car is compared with.
@@ -817,6 +875,9 @@ func (q *Queries) StoredLike(ctx context.Context, arg StoredLikeParams) ([]Store
 			&i.IsActive,
 			&i.Detailed,
 			&i.LastSeenAt,
+			&i.FirstSeenAt,
+			&i.OnSaleSince,
+			&i.PastPrices,
 		); err != nil {
 			return nil, err
 		}
@@ -903,6 +964,13 @@ ON CONFLICT (source, external_id) DO UPDATE SET
     detailed_at  = CASE WHEN listings.title = EXCLUDED.title THEN listings.detailed_at END,
     location     = EXCLUDED.location,
     attrs        = EXCLUDED.attrs,
+    -- Another price: the old one joins the past ones. Of 50 the first stays
+    -- and the next goes.
+    past_prices  = CASE WHEN listings.price_value IS NULL OR listings.price_value IS NOT DISTINCT FROM EXCLUDED.price_value
+                        THEN listings.past_prices
+                        ELSE (CASE WHEN jsonb_array_length(listings.past_prices) < 50 THEN listings.past_prices
+                                   ELSE listings.past_prices - 1 END)
+                             || jsonb_build_object('price', listings.price_value, 'seen', listings.last_seen_at) END,
     price        = EXCLUDED.price,
     price_value  = EXCLUDED.price_value,
     image_url    = EXCLUDED.image_url,

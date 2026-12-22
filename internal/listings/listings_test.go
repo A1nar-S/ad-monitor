@@ -644,3 +644,110 @@ func TestStoreScanned(t *testing.T) {
 		t.Errorf("stored = %d, %d active; want both, the scanned one active", len(all), active)
 	}
 }
+
+// An ad keeps the prices it asked before, however it was seen again.
+func TestPastPrices(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := context.Background()
+	stored := func() StoredAd {
+		t.Helper()
+		ads, err := svc.StoredIn(ctx, "ss.com", "")
+		if err != nil || len(ads) != 1 {
+			t.Fatalf("stored = %+v, err %v", ads, err)
+		}
+		return ads[0]
+	}
+	ask := func(price float64, scanned bool) {
+		t.Helper()
+		l := listing("1", "")
+		l.PriceValue, l.Scanned = &price, scanned
+		if _, err := svc.Ingest(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask(9000, false)
+	ask(9000, true)
+	if a := stored(); len(a.PastPrices) != 0 || a.FirstSeen.IsZero() || !a.OnSaleSince.Equal(a.FirstSeen) {
+		t.Fatalf("new = %+v", a)
+	}
+	ask(8500.5, true)
+	ask(8500.5, false)
+	ask(8000, false)
+	l := listing("1", "") // no price: "negotiable"
+	l.PriceValue = nil
+	if _, err := svc.Ingest(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	ask(7000, false)
+	var got []float64
+	for _, p := range stored().PastPrices {
+		got = append(got, p.Price)
+		if ago := time.Since(p.Seen); ago < -time.Minute || ago > time.Minute {
+			t.Errorf("seen at %v on %v, want now", p.Price, p.Seen)
+		}
+	}
+	if want := []float64{9000, 8500.5, 8000}; !slices.Equal(got, want) {
+		t.Errorf("past prices = %v, want %v", got, want)
+	}
+	for i := range 60 {
+		ask(float64(100+i), i%2 == 0)
+	}
+	if past := stored().PastPrices; len(past) != 50 || past[0].Price != 9000 || past[49].Price != 158 {
+		t.Errorf("%d past prices, first %v, last %v; want 50, the first kept", len(past), past[0], past[len(past)-1])
+	}
+}
+
+// A purged ad leaves its past to the next one of its item.
+func TestPurgeKeepsHistory(t *testing.T) {
+	svc, pool := newTestService(t)
+	ctx := context.Background()
+	add := func(id, print string, price float64, first, last int) {
+		t.Helper()
+		l := listing(id, "")
+		l.PriceValue, l.Fingerprint, l.URL = &price, print, "https://x/"+id
+		if _, err := svc.Ingest(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE listings SET first_seen_at = now() - make_interval(days => $2),
+			last_seen_at = now() - make_interval(days => $3) WHERE external_id = $1`, id, first, last); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("a1", "car", 9900, 100, 60)
+	add("a2", "car", 9500, 59, 40)
+	add("a3", "car", 9000, 39, 0)
+	add("a4", "car", 8000, 5, 0) // a later one: a3 was the next
+	add("b1", "other", 5000, 90, 40)
+	add("b2", "other", 5000, 80, 0) // for sale at the same time as b1
+	add("c1", "", 1000, 90, 40)
+	add("c2", "", 1000, 30, 0)
+	if _, err := pool.Exec(ctx, `UPDATE listings SET past_prices = jsonb_build_array(jsonb_build_object('price', 9100, 'seen', now() - interval '20 days'))
+		WHERE external_id = 'a3'`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // again: nothing more to hand over
+		if _, err := svc.Purge(ctx, 30*24*time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ads, err := svc.StoredIn(ctx, "ss.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type past struct {
+		days   int
+		prices []float64
+	}
+	got := map[string]past{}
+	for _, a := range ads {
+		p := past{days: int(time.Since(a.OnSaleSince).Hours()/24 + 0.5)}
+		for _, x := range a.PastPrices {
+			p.prices = append(p.prices, x.Price)
+		}
+		got[a.Listing.ExternalID] = p
+	}
+	want := map[string]past{"a3": {100, []float64{9900, 9500, 9100}}, "a4": {5, nil}, "b2": {80, nil}, "c2": {30, nil}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("after the purge: %+v, want %+v", got, want)
+	}
+}

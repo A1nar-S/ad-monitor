@@ -405,7 +405,12 @@ const lv: Messages = {
     sortBest: 'Labākie piedāvājumi vispirms',
     sortDiscount: 'Lētākie pret tirgu',
     sortPrice: 'Lētākie vispirms',
-    sorts: { year: 'Jaunākie vispirms', mileage: 'Mazākais nobraukums' },
+    sorts: {
+      year: 'Jaunākie auto vispirms',
+      mileage: 'Mazākais nobraukums',
+      latest: 'Jaunākie sludinājumi vispirms',
+      longest: 'Visilgāk pārdošanā',
+    },
     buy: {
       good: 'Labs piedāvājums',
       average: 'Vidējs piedāvājums',
@@ -419,6 +424,7 @@ const lv: Messages = {
       mileage_km: 'Nobraukums, km',
       engine_l: 'Dzinējs, l',
       fuel: 'Degviela',
+      days_on_sale: 'Dienas pārdošanā (vismaz)',
       gearbox: 'Ātrumkārba',
       body: 'Virsbūve',
       inspection: 'Tehniskā apskate',
@@ -519,6 +525,7 @@ const lv: Messages = {
       gearbox: 'Ātrumkārba',
       reliability: 'Modelis apskatē',
       equipment: 'Aprīkojums',
+      on_sale: 'Pārdošanas laiks',
     },
     score: 'Vērtējums {score} no 100',
     breakdown: 'Kāpēc šāds vērtējums',
@@ -537,6 +544,23 @@ const lv: Messages = {
     lastSeen: 'Pēdējoreiz redzēts {when}',
     lastSeenHint:
       'Kad vietne to pēdējoreiz rādīja sarakstā. Jo senāk, jo ticamāk, ka sludinājums ir beidzies.',
+    onSale: plural(
+      'Pārdošanā {n}+ dienu',
+      'Pārdošanā {n}+ dienas',
+      'Pārdošanā {n}+ dienu',
+    ),
+    onSaleToday: 'Pirmoreiz redzēts pirms mazāk nekā dienas',
+    onSaleHint:
+      'Kopš pirmoreiz redzējām šo auto pārdošanā, arī ar agrāku sludinājumu. Tas var būt ielikts vēl pirms tam.',
+    priceChanges: plural(
+      '{first} → {now} · {n} izmaiņa',
+      '{first} → {now} · {n} izmaiņas',
+      '{first} → {now} · {n} izmaiņu',
+    ),
+    priceUntil: '{price} līdz {date}',
+    priceHistory: 'Cenas vēsture',
+    priceHistoryHint:
+      'Atver šo sludinājumu vietnē tirgusdati.lv, kas var zināt tā agrākās cenas',
     count: plural('{n} rezultāts', '{n} rezultāti', '{n} rezultātu'),
     emptyTitle: 'Nekas neatbilst',
     emptyBody: 'Mīkstiniet filtrus vai gaidiet nākamo ielādi.',

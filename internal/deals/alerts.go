@@ -17,6 +17,7 @@ var (
 	overallEmoji = "⭐"
 	lineEmojis   = map[string]string{
 		"price": "🏷️", "mileage": "📏", "inspection": "📋", "engine": "⚙️", "gearbox": "🕹️", "reliability": "📊", "equipment": "🧰",
+		"on_sale": "⏳",
 	}
 )
 
