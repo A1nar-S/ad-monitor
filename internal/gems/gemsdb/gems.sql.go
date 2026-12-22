@@ -81,7 +81,10 @@ WHERE source = $1 AND category = $2
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each($10::jsonb) w
       WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
-  AND attrs ?& $11::text[]
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($11::jsonb) h
+      WHERE NOT COALESCE(attrs->h.key, '[]') @> h.value)
+  AND attrs ?& $12::text[]
 `
 
 type CountGemsParams struct {
@@ -95,6 +98,7 @@ type CountGemsParams struct {
 	Choices      []byte
 	Ranges       []byte
 	Without      []byte
+	HasAll       []byte
 	Known        []string
 }
 
@@ -110,6 +114,7 @@ func (q *Queries) CountGems(ctx context.Context, arg CountGemsParams) (int64, er
 		arg.Choices,
 		arg.Ranges,
 		arg.Without,
+		arg.HasAll,
 		arg.Known,
 	)
 	var count int64
@@ -176,9 +181,12 @@ WHERE source = $2 AND category = $3
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each($12::jsonb) w
       WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
-  AND attrs ?& $13::text[]
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($13::jsonb) h
+      WHERE NOT COALESCE(attrs->h.key, '[]') @> h.value)
+  AND attrs ?& $14::text[]
 ORDER BY external_id DESC
-LIMIT $14
+LIMIT $15
 `
 
 type ExportGemsParams struct {
@@ -194,6 +202,7 @@ type ExportGemsParams struct {
 	Choices      []byte
 	Ranges       []byte
 	Without      []byte
+	HasAll       []byte
 	Known        []string
 	Lim          int32
 }
@@ -229,6 +238,7 @@ func (q *Queries) ExportGems(ctx context.Context, arg ExportGemsParams) ([]Expor
 		arg.Choices,
 		arg.Ranges,
 		arg.Without,
+		arg.HasAll,
 		arg.Known,
 		arg.Lim,
 	)
@@ -308,7 +318,10 @@ WHERE source = $1 AND category = $2
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each($9::jsonb) w
       WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
-  AND attrs ?& $10::text[]
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($10::jsonb) h
+      WHERE NOT COALESCE(attrs->h.key, '[]') @> h.value)
+  AND attrs ?& $11::text[]
 GROUP BY buy
 ORDER BY buy
 `
@@ -323,6 +336,7 @@ type GemBuyCountsParams struct {
 	Choices      []byte
 	Ranges       []byte
 	Without      []byte
+	HasAll       []byte
 	Known        []string
 }
 
@@ -344,6 +358,7 @@ func (q *Queries) GemBuyCounts(ctx context.Context, arg GemBuyCountsParams) ([]G
 		arg.Choices,
 		arg.Ranges,
 		arg.Without,
+		arg.HasAll,
 		arg.Known,
 	)
 	if err != nil {
@@ -385,7 +400,10 @@ WHERE g.source = $2 AND g.category = $3 AND g.attrs->>f.key <> ''
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each($11::jsonb) w
       WHERE COALESCE(g.attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
-  AND g.attrs ?& $12::text[]
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($12::jsonb) h
+      WHERE NOT COALESCE(g.attrs->h.key, '[]') @> h.value)
+  AND g.attrs ?& $13::text[]
 GROUP BY 1, 2, 3
 ORDER BY 1, 2, 3
 `
@@ -402,6 +420,7 @@ type GemFacetsParams struct {
 	Choices      []byte
 	Ranges       []byte
 	Without      []byte
+	HasAll       []byte
 	Known        []string
 }
 
@@ -431,6 +450,7 @@ func (q *Queries) GemFacets(ctx context.Context, arg GemFacetsParams) ([]GemFace
 		arg.Choices,
 		arg.Ranges,
 		arg.Without,
+		arg.HasAll,
 		arg.Known,
 	)
 	if err != nil {
@@ -446,6 +466,95 @@ func (q *Queries) GemFacets(ctx context.Context, arg GemFacetsParams) ([]GemFace
 			&i.Parent,
 			&i.N,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const gemListFacets = `-- name: GemListFacets :many
+SELECT k.key::text AS key, v.value::text AS value, count(*)::int AS n
+FROM gems g
+CROSS JOIN unnest($1::text[]) AS k(key)
+CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(g.attrs->k.key, '[]')) AS v(value)
+WHERE g.source = $2 AND g.category = $3
+  AND ($4::text = '' OR g.buy = $4::text)
+  AND ($5::float8 = 0 OR g.price_value >= $5::float8)
+  AND ($6::float8 = 0 OR g.price_value <= $6::float8)
+  AND (NOT $7::boolean OR g.detailed)
+  AND g.search_text LIKE ALL($8::text[])
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($9::jsonb) c
+      WHERE NOT COALESCE(c.value ? (g.attrs->>c.key), FALSE))
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($10::jsonb) r
+      WHERE (r.value->>0)::float8 > 0 AND COALESCE((g.attrs->>r.key)::float8, 0) < (r.value->>0)::float8
+         OR (r.value->>1)::float8 > 0 AND COALESCE((g.attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($11::jsonb) w
+      WHERE COALESCE(g.attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($12::jsonb) h
+      WHERE NOT COALESCE(g.attrs->h.key, '[]') @> h.value)
+  AND g.attrs ?& $13::text[]
+GROUP BY 1, 2
+ORDER BY 1, 2
+`
+
+type GemListFacetsParams struct {
+	Keys         []string
+	Source       string
+	Category     string
+	Buy          string
+	MinPrice     float64
+	MaxPrice     float64
+	DetailedOnly bool
+	Words        []string
+	Choices      []byte
+	Ranges       []byte
+	Without      []byte
+	HasAll       []byte
+	Known        []string
+}
+
+type GemListFacetsRow struct {
+	Key   string
+	Value string
+	N     int32
+}
+
+// How many gems the filters let through have each value of the list attrs in
+// keys. All that are asked for must be there, so unlike GemFacets no filter is
+// ignored: a count is what asking for that value too would leave. Keep the
+// filters in step with CountGems.
+func (q *Queries) GemListFacets(ctx context.Context, arg GemListFacetsParams) ([]GemListFacetsRow, error) {
+	rows, err := q.db.Query(ctx, gemListFacets,
+		arg.Keys,
+		arg.Source,
+		arg.Category,
+		arg.Buy,
+		arg.MinPrice,
+		arg.MaxPrice,
+		arg.DetailedOnly,
+		arg.Words,
+		arg.Choices,
+		arg.Ranges,
+		arg.Without,
+		arg.HasAll,
+		arg.Known,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GemListFacetsRow
+	for rows.Next() {
+		var i GemListFacetsRow
+		if err := rows.Scan(&i.Key, &i.Value, &i.N); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -623,14 +732,17 @@ WHERE source = $1 AND category = $2
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each($10::jsonb) w
       WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
-  AND attrs ?& $11::text[]
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each($11::jsonb) h
+      WHERE NOT COALESCE(attrs->h.key, '[]') @> h.value)
+  AND attrs ?& $12::text[]
 ORDER BY
-  CASE WHEN $12::text = 'price' THEN price_value END ASC,
-  CASE WHEN $12::text = 'discount' THEN price_diff END ASC NULLS LAST,
-  CASE WHEN $13::text <> '' AND NOT $14::boolean THEN NULLIF((attrs->>($13::text))::float8, 0) END ASC NULLS LAST,
-  CASE WHEN $13::text <> '' AND $14::boolean THEN NULLIF((attrs->>($13::text))::float8, 0) END DESC NULLS LAST,
+  CASE WHEN $13::text = 'price' THEN price_value END ASC,
+  CASE WHEN $13::text = 'discount' THEN price_diff END ASC NULLS LAST,
+  CASE WHEN $14::text <> '' AND NOT $15::boolean THEN NULLIF((attrs->>($14::text))::float8, 0) END ASC NULLS LAST,
+  CASE WHEN $14::text <> '' AND $15::boolean THEN NULLIF((attrs->>($14::text))::float8, 0) END DESC NULLS LAST,
   score DESC, price_value ASC, external_id
-LIMIT $16 OFFSET $15
+LIMIT $17 OFFSET $16
 `
 
 type ListGemsParams struct {
@@ -644,6 +756,7 @@ type ListGemsParams struct {
 	Choices      []byte
 	Ranges       []byte
 	Without      []byte
+	HasAll       []byte
 	Known        []string
 	Sort         string
 	SortKey      string
@@ -658,7 +771,8 @@ type ListGemsParams struct {
 // ranges: {"year": [2015, 0]}, from and to with 0 = open; a "to" also needs
 // the attr known. words: LIKE patterns, all of which search_text must match.
 // without: {"flags": ["rust"]}, a list attr must have none of them; one not
-// known passes. known: attrs that must be known.
+// known passes. has_all: {"equipment": ["tow hook"]}, a list attr must have
+// all of them. known: attrs that must be known.
 func (q *Queries) ListGems(ctx context.Context, arg ListGemsParams) ([]Gem, error) {
 	rows, err := q.db.Query(ctx, listGems,
 		arg.Source,
@@ -671,6 +785,7 @@ func (q *Queries) ListGems(ctx context.Context, arg ListGemsParams) ([]Gem, erro
 		arg.Choices,
 		arg.Ranges,
 		arg.Without,
+		arg.HasAll,
 		arg.Known,
 		arg.Sort,
 		arg.SortKey,

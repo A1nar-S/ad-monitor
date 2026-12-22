@@ -43,6 +43,7 @@ func (Category) Spec() gems.Spec {
 			{Key: "fuel", Kind: gems.Choice, Control: "chips", Card: true},
 			{Key: "gearbox", Kind: gems.Choice, Control: "chips", Detail: true, Card: true},
 			{Key: "drive", Kind: gems.Choice, Control: "chips", Detail: true, Card: true},
+			{Key: "equipment", Kind: gems.List, Control: gems.Has, Detail: true, Options: deals.EquipmentNames()},
 			{Key: "body", Kind: gems.Choice, Control: "chips", Detail: true, Card: true},
 			{Key: "inspection", Kind: gems.Choice, Control: "chips", Detail: true, Card: true,
 				Tones: map[string]string{string(deals.Inspected): "good", string(deals.NotInspected): "bad"}},
@@ -289,6 +290,9 @@ func attrsOf(c deals.Car, l events.ListingDiscovered, r deals.Ratings) map[strin
 	str("region", region)
 	str("seller", string(c.Text.Seller))
 	str("drive", string(c.Drive))
+	if eq := deals.EquipmentOf(c); len(eq) > 0 { // none ticked says nothing
+		a["equipment"] = eq
+	}
 	// Empty lists: its text was read and mentions none.
 	if text, _ := l.Str(deals.TextAttr); text != "" {
 		a["flags"] = append([]string{}, c.Text.Flags...)

@@ -114,6 +114,45 @@ function setRange(key: string, end: 'min' | 'max', event: Event) {
   }
   query.value = { ...query.value, ranges }
 }
+// The values of a list people can ask for: those the gems have, the most
+// asked for first, and any picked. A long list starts folded.
+const foldedCount = 8
+const unfolded = ref<string[]>([])
+function listOptions(f: GemField) {
+  const chosen = query.value.having[f.key] ?? []
+  const counts = new Map(
+    (props.facets?.[f.key] ?? []).map((x) => [x.value, x.count]),
+  )
+  return (f.options ?? [])
+    .map((value) => ({
+      value,
+      count: counts.get(value) ?? 0,
+      picked: chosen.includes(value),
+    }))
+    .filter((o) => o.count > 0 || o.picked)
+}
+function shownOptions(f: GemField) {
+  const all = listOptions(f)
+  return unfolded.value.includes(f.key)
+    ? all
+    : all.filter((o, i) => i < foldedCount || o.picked)
+}
+function fold(key: string) {
+  unfolded.value = unfolded.value.includes(key)
+    ? unfolded.value.filter((k) => k !== key)
+    : [...unfolded.value, key]
+}
+function toggleHaving(key: string, value: string) {
+  const now = query.value.having[key] ?? []
+  const having = {
+    ...query.value.having,
+    [key]: now.includes(value)
+      ? now.filter((v) => v !== value)
+      : [...now, value],
+  }
+  if (!having[key]?.length) delete having[key]
+  query.value = { ...query.value, having }
+}
 function setWithout(key: string, value: string, on: boolean) {
   const values = (query.value.without[key] ?? []).filter((v) => v !== value)
   if (on) values.push(value)
@@ -262,6 +301,41 @@ const ends = [
             }}</span>
           </button>
         </div>
+      </fieldset>
+
+      <fieldset
+        v-else-if="f.kind === 'list' && f.control === 'has'"
+        v-show="listOptions(f).length"
+      >
+        <legend class="field-label">{{ label(f.key) }}</legend>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="o in shownOptions(f)"
+            :key="o.value"
+            type="button"
+            class="chip"
+            :aria-pressed="o.picked"
+            @click="toggleHaving(f.key, o.value)"
+          >
+            {{ valueLabel(f.key, o.value) }}
+            <span class="text-gray-500 tabular-nums">{{
+              formatNumber(o.count)
+            }}</span>
+          </button>
+        </div>
+        <button
+          v-if="listOptions(f).length > foldedCount"
+          type="button"
+          class="mt-2 text-small text-brand-600 hover:underline"
+          :aria-expanded="unfolded.includes(f.key)"
+          @click="fold(f.key)"
+        >
+          {{
+            unfolded.includes(f.key)
+              ? t('gems.showFewer')
+              : t('gems.showAll', { n: listOptions(f).length })
+          }}
+        </button>
       </fieldset>
 
       <template v-else-if="f.kind === 'list'">

@@ -85,7 +85,8 @@ VALUES (@source, @category, @external_id, @scan_id, @title, @url, @image_url, @p
 -- ranges: {"year": [2015, 0]}, from and to with 0 = open; a "to" also needs
 -- the attr known. words: LIKE patterns, all of which search_text must match.
 -- without: {"flags": ["rust"]}, a list attr must have none of them; one not
--- known passes. known: attrs that must be known.
+-- known passes. has_all: {"equipment": ["tow hook"]}, a list attr must have
+-- all of them. known: attrs that must be known.
 SELECT * FROM gems
 WHERE source = @source AND category = @category
   AND (@buy::text = '' OR buy = @buy::text)
@@ -103,6 +104,9 @@ WHERE source = @source AND category = @category
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each(@without::jsonb) w
       WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@has_all::jsonb) h
+      WHERE NOT COALESCE(attrs->h.key, '[]') @> h.value)
   AND attrs ?& @known::text[]
 ORDER BY
   CASE WHEN @sort::text = 'price' THEN price_value END ASC,
@@ -136,6 +140,9 @@ WHERE source = @source AND category = @category
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each(@without::jsonb) w
       WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@has_all::jsonb) h
+      WHERE NOT COALESCE(attrs->h.key, '[]') @> h.value)
   AND attrs ?& @known::text[]
 ORDER BY external_id DESC
 LIMIT @lim;
@@ -158,6 +165,9 @@ WHERE source = @source AND category = @category
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each(@without::jsonb) w
       WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@has_all::jsonb) h
+      WHERE NOT COALESCE(attrs->h.key, '[]') @> h.value)
   AND attrs ?& @known::text[];
 
 -- name: GemFacets :many
@@ -187,9 +197,44 @@ WHERE g.source = @source AND g.category = @category AND g.attrs->>f.key <> ''
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each(@without::jsonb) w
       WHERE COALESCE(g.attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@has_all::jsonb) h
+      WHERE NOT COALESCE(g.attrs->h.key, '[]') @> h.value)
   AND g.attrs ?& @known::text[]
 GROUP BY 1, 2, 3
 ORDER BY 1, 2, 3;
+
+-- name: GemListFacets :many
+-- How many gems the filters let through have each value of the list attrs in
+-- keys. All that are asked for must be there, so unlike GemFacets no filter is
+-- ignored: a count is what asking for that value too would leave. Keep the
+-- filters in step with CountGems.
+SELECT k.key::text AS key, v.value::text AS value, count(*)::int AS n
+FROM gems g
+CROSS JOIN unnest(@keys::text[]) AS k(key)
+CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(g.attrs->k.key, '[]')) AS v(value)
+WHERE g.source = @source AND g.category = @category
+  AND (@buy::text = '' OR g.buy = @buy::text)
+  AND (@min_price::float8 = 0 OR g.price_value >= @min_price::float8)
+  AND (@max_price::float8 = 0 OR g.price_value <= @max_price::float8)
+  AND (NOT @detailed_only::boolean OR g.detailed)
+  AND g.search_text LIKE ALL(@words::text[])
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@choices::jsonb) c
+      WHERE NOT COALESCE(c.value ? (g.attrs->>c.key), FALSE))
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@ranges::jsonb) r
+      WHERE (r.value->>0)::float8 > 0 AND COALESCE((g.attrs->>r.key)::float8, 0) < (r.value->>0)::float8
+         OR (r.value->>1)::float8 > 0 AND COALESCE((g.attrs->>r.key)::float8, 0) NOT BETWEEN 1e-9 AND (r.value->>1)::float8)
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@without::jsonb) w
+      WHERE COALESCE(g.attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@has_all::jsonb) h
+      WHERE NOT COALESCE(g.attrs->h.key, '[]') @> h.value)
+  AND g.attrs ?& @known::text[]
+GROUP BY 1, 2
+ORDER BY 1, 2;
 
 -- name: GemBuyCounts :many
 -- How many gems the other filters let through have each verdict. Keep the
@@ -210,6 +255,9 @@ WHERE source = @source AND category = @category
   AND NOT EXISTS (
       SELECT 1 FROM jsonb_each(@without::jsonb) w
       WHERE COALESCE(attrs->w.key, '[]') ?| ARRAY(SELECT jsonb_array_elements_text(w.value)))
+  AND NOT EXISTS (
+      SELECT 1 FROM jsonb_each(@has_all::jsonb) h
+      WHERE NOT COALESCE(attrs->h.key, '[]') @> h.value)
   AND attrs ?& @known::text[]
 GROUP BY buy
 ORDER BY buy;

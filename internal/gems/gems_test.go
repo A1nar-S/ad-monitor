@@ -56,7 +56,7 @@ func (things) Spec() Spec {
 			{Key: "colour", Kind: Choice, Control: "chips", Card: true},
 			{Key: "shape", Kind: Choice, Control: "chips", Detail: true, DependsOn: "colour"},
 			{Key: "year", Kind: Range, Control: "range", Known: true},
-			{Key: "marks", Kind: List, Control: "hide", Options: []string{"dent", "scratch"}},
+			{Key: "marks", Kind: List, Control: Has, Options: []string{"dent", "scratch"}},
 		},
 		Sorts: []Sort{{ID: "newest", Key: "year", Desc: true}},
 	}
@@ -584,8 +584,9 @@ func TestExport(t *testing.T) {
 		t.Errorf("red up to 9000: %+v, %d in all", items, e.Total)
 	}
 
-	// Without what a list says, and with a field known: the export, the list
-	// and its counts agree. An ad that says nothing of marks passes.
+	// With and without what a list says, and with a field known: the export,
+	// the list and its counts agree. An ad that says nothing of marks passes
+	// only without.
 	for id, marks := range map[string][]string{"501": {"dent", "scratch"}, "502": {"scratch"}, "503": {}} {
 		add(id, 5000, "white", map[string]any{"marks": marks})
 	}
@@ -593,15 +594,20 @@ func TestExport(t *testing.T) {
 	delete(store.ads["504"].Listing.Attrs, "year")
 	rate(1)
 	for _, tc := range []struct {
-		without, known []string
-		want           string
+		without, known, having []string
+		want                   string
+		scratches              int // of those, as the filter offers it
 	}{
-		{nil, nil, "504 503 502 501"},
-		{[]string{"dent"}, nil, "504 503 502"},
-		{[]string{"dent", "scratch"}, nil, "504 503"},
-		{[]string{"dent"}, []string{"year"}, "503 502"},
+		{nil, nil, nil, "504 503 502 501", 2},
+		{[]string{"dent"}, nil, nil, "504 503 502", 1},
+		{[]string{"dent", "scratch"}, nil, nil, "504 503", 0},
+		{[]string{"dent"}, []string{"year"}, nil, "503 502", 1},
+		{nil, nil, []string{"scratch"}, "502 501", 2},
+		{nil, nil, []string{"scratch", "dent"}, "501", 1},
+		{[]string{"dent"}, nil, []string{"scratch"}, "502", 1},
 	} {
-		q := Query{Choices: map[string][]string{"colour": {"white"}}, Without: map[string][]string{"marks": tc.without}, Known: tc.known}
+		q := Query{Choices: map[string][]string{"colour": {"white"}}, Known: tc.known,
+			Without: map[string][]string{"marks": tc.without}, Having: map[string][]string{"marks": tc.having}}
 		e, items := export(ExportQuery{Query: q})
 		var got []string
 		for _, x := range items {
@@ -616,6 +622,15 @@ func TestExport(t *testing.T) {
 			!slices.Contains(page.Facets["colour"], Facet{Value: "white", Count: n}) {
 			t.Errorf("without %v, known %v: %v (total %d); the list %d of %d, verdicts %v, colours %v, want %s", tc.without, tc.known, got, e.Total,
 				len(page.Items), page.Total, page.Buys, page.Facets["colour"], tc.want)
+		}
+		scratches := 0
+		for _, f := range page.Facets["marks"] {
+			if f.Value == "scratch" {
+				scratches = f.Count
+			}
+		}
+		if scratches != tc.scratches {
+			t.Errorf("without %v, having %v: marks %v, want %d scratches", tc.without, tc.having, page.Facets["marks"], tc.scratches)
 		}
 	}
 	for _, id := range []string{"501", "502", "503", "504"} {
@@ -665,6 +680,8 @@ func TestExport(t *testing.T) {
 		"no limit": {}, "too many": {Limit: MaxExportLimit + 1}, "cursor": {Limit: 1, Cursor: "\x00"},
 		"filter":  {Limit: 1, Query: Query{Choices: map[string][]string{"weight": {"x"}}}},
 		"without": {Limit: 1, Query: Query{Without: map[string][]string{"marks": {"rust"}}}},
+		"having":  {Limit: 1, Query: Query{Having: map[string][]string{"marks": {"rust"}}}},
+		"choice":  {Limit: 1, Query: Query{Having: map[string][]string{"colour": {"red"}}}},
 		"known":   {Limit: 1, Query: Query{Known: []string{"colour"}}},
 	} {
 		if _, err := svc.Export(ctx, "site", "things", q); !errors.Is(err, ErrBadQuery) {

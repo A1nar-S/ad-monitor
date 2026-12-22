@@ -50,6 +50,7 @@ const drawer = ref(false)
 const empty = (): GemQuery => ({
   choices: {},
   ranges: {},
+  having: {},
   without: {},
   known: [],
 })
@@ -173,6 +174,16 @@ const chips = computed<Chip[]>(() => {
           const ranges = { ...q.ranges }
           delete ranges[f.key]
           set({ ranges })
+        },
+      })
+    for (const v of q.having[f.key] ?? [])
+      out.push({
+        id: `${f.key}:${v}`,
+        label: tKey(`gems.values.${f.key}.${v}`, v),
+        clear: () => {
+          const having = { ...q.having }
+          having[f.key] = (q.having[f.key] ?? []).filter((x) => x !== v)
+          set({ having })
         },
       })
     for (const v of q.without[f.key] ?? [])

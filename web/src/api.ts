@@ -51,8 +51,9 @@ export type GemField = {
   kind: 'choice' | 'range' | 'list'
   // choice: select (one), chips (any, toggled), search (any, typed);
   // range: range (from and to) or max (up to);
-  // list: hide (gems with an option can be left out), or '' (cards only).
-  control: 'select' | 'chips' | 'search' | 'range' | 'max' | 'hide' | ''
+  // list: has (gems with all the options picked), hide (gems with an option
+  // can be left out), or '' (cards only).
+  control: 'select' | 'chips' | 'search' | 'range' | 'max' | 'has' | 'hide' | ''
   known?: boolean // gems can be asked to have it known
   dependsOn?: string
   detail?: boolean // only read ad pages have it
@@ -61,7 +62,7 @@ export type GemField = {
   tones?: Record<string, 'good' | 'bad'>
   icon?: 'pin'
   // choice: every value there can be, from the site's catalog; list: those
-  // that can be left out.
+  // that can be asked for or left out.
   options?: string[]
 }
 
@@ -189,6 +190,8 @@ export type GemQuery = {
   choices: Record<string, string[]>
   // A range field's key → from and to.
   ranges: Record<string, { min?: number; max?: number }>
+  // A list field's key → all of these values.
+  having: Record<string, string[]>
   // A list field's key → none of these values.
   without: Record<string, string[]>
   // Fields that must be known.
@@ -228,6 +231,8 @@ export function gemParams(q: GemQuery): URLSearchParams {
     if (r.min) p.set(`${key}_min`, String(r.min))
     if (r.max) p.set(`${key}_max`, String(r.max))
   }
+  for (const [key, values] of Object.entries(q.having))
+    for (const v of values) p.append(key, v)
   for (const [key, values] of Object.entries(q.without))
     for (const v of values) p.append(`${key}_not`, v)
   for (const key of q.known) p.set(`${key}_known`, '1')
@@ -255,6 +260,7 @@ export function parseGemParams(p: URLSearchParams, spec: GemSpec): GemQuery {
     detailed: p.get('detailed') === '1',
     choices: {},
     ranges: {},
+    having: {},
     without: {},
     known: [],
   }
@@ -265,6 +271,8 @@ export function parseGemParams(p: URLSearchParams, spec: GemSpec): GemQuery {
     } else if (f.kind === 'list') {
       const vs = p.getAll(`${f.key}_not`)
       if (vs.length) q.without[f.key] = vs
+      const all = f.control === 'has' ? p.getAll(f.key) : []
+      if (all.length) q.having[f.key] = all
     } else {
       const r = { min: num(`${f.key}_min`), max: num(`${f.key}_max`) }
       if (r.min || r.max) q.ranges[f.key] = r

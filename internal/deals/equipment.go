@@ -52,6 +52,26 @@ var features = map[string]feature{
 	"tow hook":                {1, "", "āķis piekabei"},
 }
 
+// equipmentNames are the features people look for a car by, the most asked
+// for first. 4x4 is not one: Car.Drive tells it, from the text too.
+var equipmentNames = []string{
+	"rear parking sensors", "front parking sensors", "reversing camera", "climate control", "cruise control", "tow hook",
+	"xenon lights", "auxiliary heater",
+	"air conditioning", "adaptive cruise control", "360° cameras", "self-parking", "panoramic roof", "sunroof", "keyless entry",
+	"electric tailgate", "air suspension", "alloy wheels", "rain sensor", "blind-spot assist", "lane assist", "emergency braking",
+	"distance warning", "sign recognition", "night vision", "sport package",
+}
+
+// EquipmentNames is what EquipmentOf may say.
+func EquipmentNames() []string { return slices.Clone(equipmentNames) }
+
+// EquipmentOf is what c has, a lesser feature too where it has the better one
+// (climate control is air conditioning), in EquipmentNames' order.
+func EquipmentOf(c Car) []string {
+	have := equipmentOf(c.Equipment).have
+	return slices.DeleteFunc(EquipmentNames(), func(n string) bool { return !have[n] })
+}
+
 // equipment is what a car has, by feature name, and its score.
 type equipment struct {
 	have    map[string]bool // with what better features imply (A/C under climate control)

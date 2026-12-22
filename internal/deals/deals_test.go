@@ -3,6 +3,7 @@ package deals
 import (
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -717,5 +718,25 @@ func TestScore(t *testing.T) {
 	odd := Ratings{Price: at(4000), Engine: good}
 	if !math.IsInf(odd.Score(), -1) || !math.IsInf((Ratings{Engine: good}).Score(), -1) {
 		t.Error("suspicious or barely known cars should rank last")
+	}
+}
+
+func TestEquipmentOf(t *testing.T) {
+	c := Car{Equipment: []string{"sunroof", "climate control", "4x4", "rear parking sensors", "spoiler"}}
+	if got, want := EquipmentOf(c), []string{"rear parking sensors", "climate control", "air conditioning", "sunroof"}; !slices.Equal(got, want) {
+		t.Errorf("equipment = %v, want %v", got, want)
+	}
+	if got := EquipmentOf(Car{}); len(got) != 0 {
+		t.Errorf("of a car that gives none: %v", got)
+	}
+	// Every feature can be asked for, but for 4x4, which Car.Drive tells.
+	names := EquipmentNames()
+	for f := range features {
+		if slices.Contains(names, f) == (f == fourByFour) {
+			t.Errorf("%q in the names: %v", f, slices.Contains(names, f))
+		}
+	}
+	if len(names) != len(features)-1 {
+		t.Errorf("%d names for %d features", len(names), len(features))
 	}
 }

@@ -156,11 +156,12 @@ type Field struct {
 	Key string `json:"key"`
 	// Kind: choice (any of the values there are), range (numbers, from
 	// and to) or list (several values at once; Options are those the gems
-	// can be asked not to have).
+	// can be asked to have, or not to have).
 	Kind string `json:"kind"`
 	// Control, for a choice: select (one, from a list), chips (any, toggled)
 	// or search (any, typed). For a range: range (from and to) or max (up to).
-	// For a list: hide (a switch per option), or "" for the cards only.
+	// For a list: has (options it must have, all of them), hide (a switch per
+	// option it must not have), or "" for the cards only.
 	Control string `json:"control"`
 	// Known: the gems can be asked to have it known.
 	Known bool `json:"known,omitempty"`
@@ -188,6 +189,8 @@ const (
 	Choice = "choice"
 	Range  = "range"
 	List   = "list"
+
+	Has = "has"
 )
 
 // Sort is an order a category offers beyond the common ones (best, price,

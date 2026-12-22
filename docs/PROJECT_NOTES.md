@@ -190,7 +190,9 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   (a guess: dealer, private, unknown), driven wheels, mileage, `flags` (rust, defects, no_inspection) and `pluses`
   (chain_done, belt_done, one_owner, service_history). Plain rules over whole words: `tokens.go` is the vocabulary (a word
   has classes, `*` = any ending), the rest looks at classes only. Not said is unknown, never "no", in the filters too:
-  hiding rust (`flags_not=rust`) keeps ads that say nothing or were not read, `mileage_km_known=1` asks for a known
+  hiding rust (`flags_not=rust`) keeps ads that say nothing or were not read, `equipment=tow hook` (repeated: all of them;
+  `deals.EquipmentNames`, what the ad page ticks; 4x4 is `drive=awd`, which the text tells too) keeps only read ads that have
+  it, with counts of what each more would leave (`GemListFacets`); `mileage_km_known=1` asks for a known
   mileage; `seller=` and `drive=` offer "unknown" as a value. The text's mileage is used
   when the field is empty (`mileage_from_text`); when they differ by over 5% neither is believed (`mileage_in_text`): the
   verdict names both and the score takes only what both would earn. Line breaks are gone from the stored text, so a
