@@ -51,6 +51,7 @@ func TestDecode(t *testing.T) {
 		{"WAUZZZXXZWA000001", "Audi", "", nil, []int{1998}},
 		{"WAUZZZ4FZ0N000001", "Audi", "A6", []string{"C6"}, nil}, // 0 is no year
 		{"TMBZZZ1ZZ72000001", "Skoda", "Octavia", nil, []int{2007}},
+		{"TMBAG7NE5F0000001", "Skoda", "Octavia", nil, []int{1985, 2015}}, // an Octavia III is 5E or NE
 		// Makers with something else in position 10.
 		{"WBAAAA00000B00001", "BMW", "", nil, nil},
 		{"WF0XXXGCDX8B00001", "Ford", "", nil, nil},

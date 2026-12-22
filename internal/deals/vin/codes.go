@@ -115,7 +115,7 @@ var models = map[string]map[string]Model{
 		"7J|T5 / T6|T5,T6,Transporter,Caravelle,Multivan,California",
 	),
 	"Skoda": codes(
-		"1U|Octavia|Octavia", "1Z|Octavia|Octavia", "5E|Octavia|Octavia", "NX|Octavia|Octavia",
+		"1U|Octavia|Octavia", "1Z|Octavia|Octavia", "5E|Octavia|Octavia", "NE|Octavia|Octavia", "NX|Octavia|Octavia",
 		"6Y|Fabia|Fabia", "5J|Fabia / Roomster|Fabia,Roomster,Praktik", "NJ|Fabia|Fabia", "PJ|Fabia|Fabia",
 		"3U|Superb|Superb", "3T|Superb|Superb", "3V|Superb|Superb", "5L|Yeti|Yeti", "NH|Rapid|Rapid",
 		"NS|Kodiaq|Kodiaq", "NU|Karoq|Karoq", "NW|Scala / Kamiq|Scala,Kamiq", "NF|Citigo|Citigo", "NY|Enyaq|Enyaq",
