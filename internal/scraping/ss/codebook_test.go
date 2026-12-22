@@ -186,7 +186,8 @@ func TestParseAdPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for k, v := range map[string]any{"gearbox": "Automāts", "color": "Melna", "body": "Universāls", "fuel": "Dīzelis", "inspection": "Jā", "region": "Rīga"} {
+	for k, v := range map[string]any{"gearbox": "Automāts", "color": "Melna", "body": "Universāls", "fuel": "Dīzelis", "inspection": "Jā", "region": "Rīga",
+		registeredAttr: "2017-09", gearsAttr: 6.0} {
 		if attrs[k] != v {
 			t.Errorf("%s = %v, want %v", k, attrs[k], v)
 		}

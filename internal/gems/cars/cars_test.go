@@ -213,7 +213,7 @@ func TestAttrsFromText(t *testing.T) {
 }
 
 // facts are attrs that are shown with a car, but are no filter.
-var facts = []string{"mileage_from_text", "mileage_in_text", "mileage_conflict", "inspection_until"}
+var facts = []string{"mileage_from_text", "mileage_in_text", "mileage_conflict", "inspection_until", "generation"}
 
 // Every other attr a rated car carries is one of the Spec's fields, so it can
 // be filtered on and shown.
@@ -248,5 +248,60 @@ func TestBelongs(t *testing.T) {
 	}
 	if c.Belongs(parts{}, events.ListingDiscovered{Feed: "cars/sell", Location: "cars/bmw/520"}) {
 		t.Error("a part belongs")
+	}
+}
+
+// An ad this went wrong for: a 2011 A6 2.7 TDI quattro is a C6, but was
+// priced against C7s, had their equipment expected of it, and might have had
+// any of three gearboxes. Its field and its text give two mileages.
+func TestAudiA6(t *testing.T) {
+	audi := func(id string, year, litres, km, price float64) gems.Item {
+		return gems.Item{Active: true, Listing: events.ListingDiscovered{
+			Source: "ss.com", ExternalID: id, Title: "Audi A6", Feed: "cars/sell", Location: "cars/audi/a6", Price: "€", PriceValue: &price,
+			Attrs: map[string]any{"make": "Audi", "model": "A6", "year": year, "engine_l": litres, "fuel": "diesel", "mileage_km": km},
+		}}
+	}
+	it := audi("it", 2011, 2.7, 337000, 5500)
+	for k, v := range map[string]any{
+		"registered": "2011-07", "gearbox": "automatic", "gears": 6.0, "body": "wagon", "equipment": []any{"4x4", "climate control", "xenon lights"},
+		deals.TextAttr: "Audi A6 Avant 2.7 TDI quattro, automāts. Nobraukums 370 000 km.",
+	} {
+		it.Listing.Attrs[k] = v
+	}
+	it.Detailed = true
+	items := []gems.Item{it}
+	for i := range 6 {
+		id := string(rune('a' + i))
+		items = append(items, audi("c6"+id, 2010, 2.7, 300000, 5600), audi("c7"+id, 2012, 3.0, 300000, 12000), audi("c7late"+id, 2013, 2.0, 300000, 11000))
+	}
+	r, _ := Category{}.Rater(site{}, items)
+	x, ok := r.Rate(0)
+	if !ok {
+		t.Fatal("not rated")
+	}
+	if a := x.Attrs; a["generation"] != "C6" || a["drive"] != "awd" || a["mileage_km"] != 337000.0 || a["mileage_conflict"] != true || a["mileage_in_text"] != 370000.0 {
+		t.Errorf("attrs = %v", a)
+	}
+	lines := map[string]gems.Line{}
+	for _, l := range x.Lines {
+		lines[l.Key] = l
+	}
+	if l := lines["gearbox"]; l.Subject != "Tiptronic" || l.Tone != "good" && l.Tone != "great" || len(l.Versions) != 0 {
+		t.Errorf("gearbox = %+v, want the Tiptronic", l)
+	}
+	if l := lines["mileage"]; l.Label != "Mileage unclear" || !strings.Contains(l.Text, "337") || !strings.Contains(l.Text, "370") {
+		t.Errorf("mileage = %+v, want both", l)
+	}
+	// Against the C6s only: 5 600 €, not the C7s' 11 500 €.
+	if x.PriceDiff == nil || *x.PriceDiff < -0.05 || *x.PriceDiff > 0 {
+		t.Errorf("price diff = %v, want 5 500 against 5 600", x.PriceDiff)
+	}
+	for _, l := range slices.Concat(x.Lines, x.Translations["lv"].Lines) {
+		if strings.Contains(l.Subject+l.Text+l.Label, "C7") || l.Key == "price" && strings.Contains(l.Text, "2012") {
+			t.Errorf("%s speaks of C7s: %+v", l.Key, l)
+		}
+	}
+	if l := lines["equipment"]; !strings.Contains(l.Subject+l.Text, "Audi A6 C6") {
+		t.Errorf("equipment = %+v, want the C6's", l)
 	}
 }

@@ -601,8 +601,8 @@
      "notes": "Count the gears on the selector display, or ask.",
      "notes_lv": "Saskaitiet pārnesumus displejā vai pajautājiet.",
      "versions": [
-       {"name": "DQ200", "mark": "7 speeds, dry clutch; front-wheel drive", "rating": "risky", "notes": "Known for mechatronic-unit and clutch failures.", "mark_lv": "7 pakāpes, sausais sajūgs; priekšpiedziņa", "notes_lv": "Zināma ar mehatronikas bloka un sajūga atteicēm."},
-       {"name": "DQ250", "mark": "6 speeds, wet clutch; 4x4", "rating": "ok", "notes": "Durable if its oil was changed about every 60 000 km; ask for proof.", "mark_lv": "6 pakāpes, slapjais sajūgs; pilnpiedziņa", "notes_lv": "Izturīga, ja eļļa mainīta aptuveni ik 60 000 km; prasiet pierādījumu."}
+       {"name": "DQ200", "mark": "7 speeds, dry clutch; front-wheel drive", "drive": "fwd", "gears": [7], "rating": "risky", "notes": "Known for mechatronic-unit and clutch failures.", "mark_lv": "7 pakāpes, sausais sajūgs; priekšpiedziņa", "notes_lv": "Zināma ar mehatronikas bloka un sajūga atteicēm."},
+       {"name": "DQ250", "mark": "6 speeds, wet clutch; 4x4", "gears": [6], "rating": "ok", "notes": "Durable if its oil was changed about every 60 000 km; ask for proof.", "mark_lv": "6 pakāpes, slapjais sajūgs; pilnpiedziņa", "notes_lv": "Izturīga, ja eļļa mainīta aptuveni ik 60 000 km; prasiet pierādījumu."}
      ]},
     {"makes": ["Volkswagen", "Skoda", "Seat"], "models": ["Tiguan", "Sharan", "Kodiaq", "Alhambra"], "gearbox": "automatic", "litres": [1.4], "years": [2008, 2020], "name": "6-speed DSG (DQ250, wet clutch)", "name_lv": "6 pakāpju DSG (DQ250, slapjais sajūgs)", "rating": "ok",
      "notes": "Durable if its oil was changed about every 60 000 km; ask for proof.",
@@ -612,16 +612,16 @@
      "notes": "Front-wheel drive usually means the CVT; quattro never does.",
      "notes_lv": "Priekšpiedziņa parasti nozīmē CVT; quattro nekad.",
      "versions": [
-       {"name": "Tiptronic", "mark": "quattro, conventional automatic", "rating": "good", "notes": "Sturdy.", "mark_lv": "quattro, parasts automāts", "notes_lv": "Izturīga."},
-       {"name": "Multitronic CVT", "mark": "front-wheel drive", "rating": "risky", "notes": "Known for costly failures.", "mark_lv": "priekšpiedziņa", "notes_lv": "Zināma ar dārgām atteicēm."}
+       {"name": "Tiptronic", "mark": "quattro, conventional automatic", "drive": "awd", "rating": "good", "notes": "Sturdy.", "mark_lv": "quattro, parasts automāts", "notes_lv": "Izturīga."},
+       {"name": "Multitronic CVT", "mark": "front-wheel drive", "drive": "fwd", "likely": true, "rating": "risky", "notes": "Known for costly failures.", "mark_lv": "priekšpiedziņa", "notes_lv": "Zināma ar dārgām atteicēm."}
      ]},
     {"makes": ["Audi"], "models": ["A4", "A5", "A6"], "gearbox": "automatic", "years": [2009, 2015], "name": "Multitronic CVT, Tiptronic or S tronic", "name_lv": "Multitronic CVT, Tiptronic vai S tronic", "rating": "mixed",
      "notes": "Front-wheel drive usually means the CVT; quattro never does.",
      "notes_lv": "Priekšpiedziņa parasti nozīmē CVT; quattro nekad.",
      "versions": [
-       {"name": "Tiptronic", "mark": "quattro, conventional automatic", "rating": "good", "notes": "Sturdy.", "mark_lv": "quattro, parasts automāts", "notes_lv": "Izturīga."},
-       {"name": "S tronic", "mark": "quattro, 7 speeds", "rating": "ok", "notes": "Its mechatronic unit can fail; oil changes matter.", "mark_lv": "quattro, 7 pakāpes", "notes_lv": "Var sabojāties mehatronikas bloks; svarīgas ir eļļas maiņas."},
-       {"name": "Multitronic CVT", "mark": "front-wheel drive", "rating": "risky", "notes": "Known for costly failures.", "mark_lv": "priekšpiedziņa", "notes_lv": "Zināma ar dārgām atteicēm."}
+       {"name": "Tiptronic", "mark": "quattro, 6 or 8 speeds, conventional automatic", "drive": "awd", "gears": [5, 6, 8], "rating": "good", "notes": "Sturdy.", "mark_lv": "quattro, 6 vai 8 pakāpes, parasts automāts", "notes_lv": "Izturīga."},
+       {"name": "S tronic", "mark": "quattro, 7 speeds", "drive": "awd", "gears": [7], "rating": "ok", "notes": "Its mechatronic unit can fail; oil changes matter.", "mark_lv": "quattro, 7 pakāpes", "notes_lv": "Var sabojāties mehatronikas bloks; svarīgas ir eļļas maiņas."},
+       {"name": "Multitronic CVT", "mark": "front-wheel drive", "drive": "fwd", "likely": true, "rating": "risky", "notes": "Known for costly failures.", "mark_lv": "priekšpiedziņa", "notes_lv": "Zināma ar dārgām atteicēm."}
      ]},
 
     {"makes": ["Ford"], "models": ["Focus", "Fiesta", "B-Max", "EcoSport"], "fuel": "petrol", "gearbox": "automatic", "years": [2011, 2018], "name": "PowerShift (dry dual-clutch)", "name_lv": "PowerShift (sausais dubultsajūgs)", "rating": "risky",
@@ -638,9 +638,9 @@
      "notes": "Count the gears and test drive it in slow traffic.",
      "notes_lv": "Saskaitiet pārnesumus un izmēģiniet lēnā satiksmē.",
      "versions": [
-       {"name": "AT6/EAT6", "mark": "6 speeds, smooth", "rating": "good", "notes": "Reliable with regular oil changes.", "mark_lv": "6 pakāpes, vienmērīga", "notes_lv": "Uzticama, ja regulāri maina eļļu."},
+       {"name": "AT6/EAT6", "mark": "6 speeds, smooth", "gears": [6], "rating": "good", "notes": "Reliable with regular oil changes.", "mark_lv": "6 pakāpes, vienmērīga", "notes_lv": "Uzticama, ja regulāri maina eļļu."},
        {"name": "robotised manual", "mark": "2-Tronic, EGS, ETG; jerky", "rating": "ok", "notes": "Jerky by design; the clutch and its actuator wear.", "name_lv": "robotizēta manuālā", "mark_lv": "2-Tronic, EGS, ETG; raustīga", "notes_lv": "Raustīga pēc uzbūves; dilst sajūgs un tā izpildmehānisms."},
-       {"name": "AL4", "mark": "4 speeds", "rating": "risky", "notes": "Known for solenoid and valve-body failures.", "mark_lv": "4 pakāpes", "notes_lv": "Zināma ar solenoīdu un vārstu bloka atteicēm."}
+       {"name": "AL4", "mark": "4 speeds", "gears": [4], "rating": "risky", "notes": "Known for solenoid and valve-body failures.", "mark_lv": "4 pakāpes", "notes_lv": "Zināma ar solenoīdu un vārstu bloka atteicēm."}
      ]},
 
     {"makes": ["Renault", "Dacia"], "fuel": "petrol", "gearbox": "automatic", "litres": [1.4, 1.6, 1.8, 2.0], "years": [1999, 2011], "name": "DP0 4-speed automatic", "name_lv": "DP0 4 pakāpju automāts", "rating": "risky",

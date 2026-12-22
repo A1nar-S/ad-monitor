@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/A1nar-S/advertisiment-monitoring/internal/deals/adtext"
 )
 
 // The reliability codebook: what engines and gearboxes are known for, as a
@@ -48,13 +50,19 @@ type Spec struct {
 
 // Version is one of several an entry's cars may have, where they differ.
 type Version struct {
-	Name    string `json:"name"`           // short: "N54"
-	Mark    string `json:"mark,omitempty"` // how to tell it: its power, models or years
-	Rating  Rating `json:"rating"`         // good, ok or risky
-	Notes   string `json:"notes"`
-	NameLv  string `json:"name_lv,omitempty"` // as Spec's
-	MarkLv  string `json:"mark_lv,omitempty"`
-	NotesLv string `json:"notes_lv"`
+	Name   string `json:"name"`           // short: "N54"
+	Mark   string `json:"mark,omitempty"` // how to tell it: its power, models or years
+	Rating Rating `json:"rating"`         // good, ok or risky
+	// Drive and Gears are the driven wheels and the numbers of gears it
+	// comes with; none = any. Likely: a car they leave with this version
+	// alone has it most likely, not surely.
+	Drive   adtext.Drive `json:"drive,omitempty"`
+	Gears   []int        `json:"gears,omitempty"`
+	Likely  bool         `json:"likely,omitempty"`
+	Notes   string       `json:"notes"`
+	NameLv  string       `json:"name_lv,omitempty"` // as Spec's
+	MarkLv  string       `json:"mark_lv,omitempty"`
+	NotesLv string       `json:"notes_lv"`
 }
 
 type codebook struct {
@@ -103,6 +111,8 @@ func (s Spec) validate() error {
 			return fmt.Errorf("version %q: rating %q is not good, ok or risky", v.Name, v.Rating)
 		case v.Name == "" || v.Notes == "" || v.NotesLv == "":
 			return fmt.Errorf("version %q: name, notes and notes_lv are required", v.Name)
+		case v.Drive != "" && v.Drive != adtext.AWD && v.Drive != adtext.FWD:
+			return fmt.Errorf("version %q: drive %q is not awd or fwd", v.Name, v.Drive)
 		}
 		differ = differ || v.Rating != s.Versions[0].Rating
 	}
@@ -241,7 +251,41 @@ func lookup(specs []Spec, c Car) (Note, bool) {
 		return Note{}, false
 	}
 	s := specs[best]
-	return Note{Name: s.Name, Rating: s.Rating, Notes: s.Notes, NameLv: s.NameLv, NotesLv: s.NotesLv, Versions: s.Versions}, true
+	return s.note(c), true
+}
+
+// note is what s says of c: of the version it has, when its driven wheels and
+// gears tell, else of those they leave.
+func (s Spec) note(c Car) Note {
+	n := Note{Name: s.Name, Rating: s.Rating, Notes: s.Notes, NameLv: s.NameLv, NotesLv: s.NotesLv, Versions: s.Versions}
+	var fit []Version
+	for _, v := range s.Versions {
+		if v.fits(c) {
+			fit = append(fit, v)
+		}
+	}
+	switch {
+	case len(fit) == 0 || len(fit) == len(s.Versions):
+		return n // they rule out nothing, or what the codebook knows
+	case len(fit) > 1:
+		n.Versions = fit
+		return n
+	}
+	v := fit[0]
+	n = Note{Name: v.Name, Rating: v.Rating, Notes: v.Notes, NameLv: cmp.Or(v.NameLv, v.Name), NotesLv: v.NotesLv}
+	if v.Likely {
+		n.Name, n.NameLv = fmt.Sprintf(En.ph().likely, n.Name), fmt.Sprintf(Lv.ph().likely, n.NameLv)
+	}
+	return n
+}
+
+// fits reports whether c may have v, by what is known of its driven wheels
+// and gears.
+func (v Version) fits(c Car) bool {
+	if v.Drive != "" && (c.Drive == adtext.AWD || c.Drive == adtext.FWD) && v.Drive != c.Drive {
+		return false
+	}
+	return len(v.Gears) == 0 || c.Gears == 0 || slices.Contains(v.Gears, c.Gears)
 }
 
 // specificity ranks entries that match the same car: models > make > any.

@@ -206,12 +206,13 @@ UPDATE listings SET is_active = FALSE WHERE source = @source AND external_id = @
 -- Only the list-page attrs are read, as every ad has them; fuel comes back
 -- for the caller to compare in its own terms. The caller also checks each
 -- is a car for sale, from feed and location, so the limit leaves room for
--- the wanted and exchange ads it drops. Mileage 0 is unknown; equipment
+-- the wanted and exchange ads it drops. Mileage or engine 0 is unknown; equipment
 -- comes from the ad page, so it is [] for an ad whose page was never read.
 SELECT feed, location, price_value::float8 AS price,
        (attrs->>'year')::float8 AS year,
        COALESCE(CASE WHEN jsonb_typeof(attrs->'mileage_km') = 'number' THEN (attrs->>'mileage_km')::float8 END, 0)::float8 AS mileage_km,
        COALESCE(attrs->>'fuel', '')::text AS fuel,
+       COALESCE(CASE WHEN jsonb_typeof(attrs->'engine_l') = 'number' THEN (attrs->>'engine_l')::float8 END, 0)::float8 AS engine_l,
        (CASE WHEN jsonb_typeof(details->'equipment') = 'array' THEN details->'equipment' ELSE '[]'::jsonb END)::jsonb AS equipment
 FROM listings
 WHERE source = @source

@@ -130,7 +130,7 @@ func (r *rater) read(i int) {
 	dc, ok := deals.CarOf(l, r.terms)
 	c.car, c.ok = dc, ok && r.isCar(l) && l.PriceValue != nil
 	if c.ok {
-		c.peer = deals.Peer{Price: dc.Price, Year: dc.Year, MileageKm: dc.MileageKm, Fuel: dc.Fuel, Equipment: dc.Equipment}
+		c.peer = deals.Peer{Price: dc.Price, Year: dc.Year, MileageKm: dc.MileageKm, Fuel: dc.Fuel, EngineL: dc.EngineL, Equipment: dc.Equipment}
 	}
 }
 
@@ -241,6 +241,7 @@ func attrsOf(c deals.Car, l events.ListingDiscovered, r deals.Ratings) map[strin
 	if c.MileageInText > 0 {
 		a["mileage_conflict"], a["mileage_in_text"] = true, c.MileageInText
 	}
+	str("generation", c.Generation)
 	num("engine_l", c.EngineL)
 	str("fuel", string(c.Fuel))
 	str("gearbox", string(c.Gearbox))

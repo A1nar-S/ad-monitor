@@ -417,12 +417,14 @@ func TestCarPeers(t *testing.T) {
 			Attrs: attrs, PriceValue: &price, Price: "€",
 		}
 	}
+	petrol := car("d", "520", "petrol", 2016, 150000.0, 11000)
+	petrol.Attrs["engine_l"] = 2.0
 	for _, l := range []events.ListingDiscovered{
 		car("self", "520", "diesel", 2016, 180000.0, 9000),
 		car("a", "520", "diesel", 2015, 200000.0, 10000),
 		car("b", "520", "diesel", 2018, nil, 14000),     // no mileage: 0
 		car("c", "520", "diesel", 2019, 90000.0, 18000), // out of years
-		car("d", "520", "petrol", 2016, 150000.0, 11000),
+		petrol,
 		car("e", "530", "diesel", 2016, 150000.0, 12000),
 		car("f", "520", "diesel", 2017, "?", 12500), // odd mileage: unknown, not an error
 	} {
@@ -463,6 +465,9 @@ func TestCarPeers(t *testing.T) {
 		12500: at(12500, 2017, 0, "diesel"),
 		11000: at(11000, 2016, 150000, "petrol"),
 	}
+	p := want[11000]
+	p.EngineL = 2
+	want[11000] = p
 	if len(got) != len(want) || len(peers) != len(want) {
 		t.Fatalf("peers = %+v, want %+v", peers, want)
 	}

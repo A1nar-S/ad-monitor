@@ -35,6 +35,7 @@ type Peer struct {
 	Year           int
 	MileageKm      float64  // 0 = unknown
 	Fuel           string   // as the source writes it; "" = unknown
+	EngineL        float64  // 0 = unknown
 	Equipment      []string // from the ad page, as the source names it
 }
 
@@ -90,6 +91,7 @@ func (s *Service) rate(ctx context.Context, l events.ListingDiscovered) (deals.R
 			peers = append(peers, deals.Peer{
 				Price: r.Price, Year: r.Year, MileageKm: r.MileageKm,
 				Fuel:      deals.Fuel(cars.CarTerm("fuel", r.Fuel)),
+				EngineL:   r.EngineL,
 				Equipment: deals.Translate(cars.CarTerm, "equipment", r.Equipment),
 			})
 		}

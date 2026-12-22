@@ -364,6 +364,7 @@ type Peer struct {
 	Year           int
 	MileageKm      float64  // 0 = unknown
 	Fuel           string   // as the source writes it; "" = unknown
+	EngineL        float64  // 0 = unknown
 	Equipment      []string // from the ad page, as the source names it; none = never read, or nothing ticked
 }
 
@@ -378,7 +379,7 @@ func (s *Service) CarPeers(ctx context.Context, q PeerQuery) ([]Peer, error) {
 	}
 	out := make([]Peer, len(rows))
 	for i, r := range rows {
-		out[i] = Peer{Feed: r.Feed, Location: r.Location, Price: r.Price, Year: int(r.Year), MileageKm: r.MileageKm, Fuel: r.Fuel}
+		out[i] = Peer{Feed: r.Feed, Location: r.Location, Price: r.Price, Year: int(r.Year), MileageKm: r.MileageKm, Fuel: r.Fuel, EngineL: r.EngineL}
 		if json.Unmarshal(r.Equipment, &out[i].Equipment) != nil || len(out[i].Equipment) == 0 {
 			out[i].Equipment = nil // none, or a list of something else
 		}

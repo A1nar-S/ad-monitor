@@ -91,7 +91,14 @@ func CodebookCars() ([]Cars, error) {
 	if err != nil {
 		return nil, err
 	}
+	gens, err := loadGenerations()
+	if err != nil {
+		return nil, err
+	}
 	var out []Cars
+	for _, m := range gens.Models {
+		out = append(out, m.Cars)
+	}
 	for _, s := range slices.Concat(cb.Engines, cb.Gearboxes) {
 		out = append(out, s.Cars)
 	}

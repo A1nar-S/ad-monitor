@@ -179,6 +179,14 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   when the field is empty (`mileage_from_text`); when they differ by over 5% neither is believed (`mileage_in_text`): the
   verdict names both and the score takes only what both would earn. Line breaks are gone from the stored text, so a
   capital letter is the only hint of one.
+- **Generations** (`deals/generation.go`, `codebook/generations.json`: Audi A4, A5, A6): the year with the fuel and engine
+  size tell which one a car is where two were sold at once (a 2011 A6 2.7 TDI is a C6); a year no engine fits is tried as
+  the year before (registered late). More than one fits = unknown, and all goes by year as for other models. A known one
+  is compared with no car known to be another, and its equipment judged by its own trims. Peers with an engine within 15%
+  of its size come first; all count when there are fewer than `MinPeers`. A codebook entry's `versions` may say `drive`
+  and `gears`: those of the car leave one version (quattro with 6 speeds = Tiptronic), or fewer; `likely` marks one told by
+  elimination. The age is in full years from `registered` (the month, from the ad page). `gears` and `registered` are
+  stored when an ad's page is read, so ads read before have neither until it is read again.
 - **Model reliability** (`deals/failrate.go`): how often the model fails inspection at the first attempt (±1 year, same
   fuel) vs all cars of known models that age (log odds ratio), from CSDD's open data (data.gov.lv, CC0; per model, no VIN). Refresh yearly with
   `go run ./cmd/admin csdd-inspections` (streams ~700 MB, writes `deals/codebook/inspections.json`).

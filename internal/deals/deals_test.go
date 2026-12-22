@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/A1nar-S/advertisiment-monitoring/internal/deals/adtext"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
@@ -22,17 +23,24 @@ func english(key, value string) string {
 
 func TestCarOf(t *testing.T) {
 	l := events.ListingDiscovered{PriceValue: price(8900), Attrs: map[string]any{
-		"make": "BMW", "model": "520", "year": 2016.0, "engine_l": 2.0, "fuel": "diesel",
+		"make": "BMW", "model": "520", "year": 2016.0, "engine_l": 2.0, "fuel": "diesel", "registered": "2016-04", "gears": 8.0,
 		"mileage_km": 189000.0, "gearbox": "automatic", "equipment": []any{"cruise control", "spoiler", "xenon lights"},
 	}}
 	c, ok := CarOf(l, english)
 	want := Car{Make: "BMW", Model: "520", Fuel: Diesel, Gearbox: Automatic, Year: 2016, EngineL: 2.0, MileageKm: 189000, Price: 8900,
+		Registered: time.Date(2016, 4, 1, 0, 0, 0, 0, time.UTC), Gears: 8,
 		Equipment: []string{"cruise control", "xenon lights"},
 		Drive:     adtext.DriveUnknown, Text: adtext.Facts{Seller: adtext.SellerUnknown, Drive: adtext.DriveUnknown}}
 	if !ok || !reflect.DeepEqual(c, want) {
 		t.Fatalf("CarOf = %+v %v, want %+v", c, ok, want)
 	}
 
+	for _, month := range []string{"2015-12", "soon"} { // of another year, or none
+		l.Attrs["registered"] = month
+		if c, _ := CarOf(l, english); !c.Registered.IsZero() {
+			t.Errorf("registered %q = %v, want unknown", month, c.Registered)
+		}
+	}
 	l.Attrs["fuel"], l.Attrs["gearbox"] = "hydrogen", "sequential"
 	if c, _ := CarOf(l, english); c.Fuel != "" || c.Gearbox != "" {
 		t.Errorf("untranslatable = %q, %q; want unknown", c.Fuel, c.Gearbox)

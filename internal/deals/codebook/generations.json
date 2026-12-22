@@ -1,0 +1,23 @@
+{
+  "about": "Generations of models whose years overlap: the first and last year each was sold new (the last 0 while still made) and its engine sizes, which tell two of the same year apart. trim is its entry in equipment.json; none = not there. Diesel and petrol sizes in litres; hybrids go by year only.",
+  "models": [
+    {"makes": ["Audi"], "models": ["A4"], "generations": [
+      {"name": "B5", "years": [1994, 2001], "petrol": [1.6, 1.8, 2.4, 2.6, 2.7, 2.8], "diesel": [1.9, 2.5]},
+      {"name": "B6", "years": [2000, 2004], "petrol": [1.6, 1.8, 2.0, 2.4, 3.0, 4.2], "diesel": [1.9, 2.5], "trim": "Audi A4 B6/B7"},
+      {"name": "B7", "years": [2004, 2008], "petrol": [1.6, 1.8, 2.0, 3.2, 4.2], "diesel": [1.9, 2.0, 2.5, 2.7, 3.0], "trim": "Audi A4 B6/B7"},
+      {"name": "B8", "years": [2007, 2015], "petrol": [1.8, 2.0, 3.0, 3.2, 4.2], "diesel": [2.0, 2.7, 3.0], "trim": "Audi A4 B8"},
+      {"name": "B9", "years": [2015, 0], "petrol": [1.4, 2.0, 2.9, 3.0], "diesel": [2.0, 3.0], "trim": "Audi A4 B9"}
+    ]},
+    {"makes": ["Audi"], "models": ["A5"], "generations": [
+      {"name": "8T", "years": [2007, 2017], "petrol": [1.8, 2.0, 3.0, 3.2, 4.2], "diesel": [2.0, 2.7, 3.0], "trim": "Audi A5 8T"},
+      {"name": "F5", "years": [2016, 0], "petrol": [1.4, 2.0, 2.9, 3.0], "diesel": [2.0, 3.0]}
+    ]},
+    {"makes": ["Audi"], "models": ["A6"], "generations": [
+      {"name": "C4", "years": [1994, 1997], "petrol": [1.8, 2.0, 2.2, 2.3, 2.6, 2.8, 4.2], "diesel": [1.9, 2.5]},
+      {"name": "C5", "years": [1997, 2005], "petrol": [1.8, 2.0, 2.4, 2.7, 2.8, 3.0, 3.7, 4.2], "diesel": [1.9, 2.5], "trim": "Audi A6 C5"},
+      {"name": "C6", "years": [2004, 2011], "petrol": [2.0, 2.4, 2.8, 3.0, 3.2, 4.2, 5.0, 5.2], "diesel": [2.0, 2.7, 3.0], "trim": "Audi A6 C6"},
+      {"name": "C7", "years": [2011, 2018], "petrol": [1.8, 2.0, 2.8, 3.0, 4.0], "diesel": [2.0, 3.0], "trim": "Audi A6 C7"},
+      {"name": "C8", "years": [2018, 0], "petrol": [2.0, 2.9, 3.0, 4.0], "diesel": [2.0, 3.0], "trim": "Audi A6 C8"}
+    ]}
+  ]
+}

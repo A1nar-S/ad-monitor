@@ -26,6 +26,7 @@ const (
 type MileageRating struct {
 	Km       float64
 	Age      float64 // years, at least 1
+	ByMonth  bool    // Age is from the month of registration, not only its year
 	Expected float64 // usual km at that age
 	Ratio    float64 // Km / Expected
 	X        float64
@@ -35,7 +36,7 @@ type MileageRating struct {
 
 // RateMileage judges c's mileage against its age:
 //
-//	age      = max(1, years since its model year)
+//	age      = max(1, years since its month of registration; by the ad's year when that is not known)
 //	expected = 18 000 km × age
 //	base     = clamp(−log₂(km / expected), −1, 1)     // half → +1, double → −1
 //	weight   = clamp(10 / (age + 5), 0.5, 1.5)         // 2 y → 1.43, 5 y → 1, 20 y → 0.5
@@ -67,10 +68,8 @@ func rateKm(c Car) (MileageRating, bool) {
 	if c.MileageKm <= 0 || c.Year <= 0 {
 		return MileageRating{}, false
 	}
-	now := Now()
-	age := float64(now.Year()-c.Year) + float64(now.YearDay())/365
-	age = max(1, age)
-	m := MileageRating{Km: c.MileageKm, Age: age, Expected: kmPerYearUsual * age}
+	age := ageOf(c)
+	m := MileageRating{Km: c.MileageKm, Age: age, ByMonth: !c.Registered.IsZero(), Expected: kmPerYearUsual * age}
 	m.Ratio = m.Km / m.Expected
 	base := clamp(-math.Log2(m.Ratio), -1, 1)
 	weight := clamp(10/(age+5), 0.5, 1.5)
@@ -87,6 +86,24 @@ func rateKm(c Car) (MileageRating, bool) {
 	}
 	m.X = clamp(m.X, -1.25, 1)
 	return m, true
+}
+
+// ageOf is c's age in years, at least 1.
+func ageOf(c Car) float64 {
+	now := Now()
+	if r := c.Registered; !r.IsZero() {
+		return max(1, float64((now.Year()-r.Year())*12+int(now.Month()-r.Month()))/12)
+	}
+	return max(1, float64(now.Year()-c.Year)+float64(now.YearDay())/365)
+}
+
+// years is the age as people count it: full years when the month is known
+// (July 2011 is 15 in December 2026), else to the nearest.
+func (m MileageRating) years() int {
+	if m.ByMonth {
+		return int(m.Age)
+	}
+	return int(math.Round(m.Age))
 }
 
 func clamp(x, lo, hi float64) float64 { return max(lo, min(hi, x)) }
@@ -129,7 +146,7 @@ func (m MileageRating) TextIn(l Lang) string {
 	if m.InText > 0 {
 		return fmt.Sprintf(p.mileageTwo, m.label(l), l.km(m.Km), l.km(m.InText))
 	}
-	s := fmt.Sprintf(p.mileageLine, m.label(l), l.km(m.Km), p.years(int(math.Round(m.Age))), l.decimal(m.Ratio), l.km(m.Expected))
+	s := fmt.Sprintf(p.mileageLine, m.label(l), l.km(m.Km), p.years(m.years()), l.decimal(m.Ratio), l.km(m.Expected))
 	if m.FromText {
 		s += p.mileageFromText
 	}

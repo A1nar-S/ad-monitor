@@ -67,6 +67,7 @@ type phrases struct {
 	trimUnticked     string // list
 
 	mixedVersions [2]string // engine, gearbox: the mixed rating of one with versions
+	likely        string    // "%s, most likely": an engine or gearbox told by elimination
 
 	// Why, for the overall line and the breakdown.
 	whyFairPrice      string
@@ -145,6 +146,7 @@ var enPhrases = &phrases{
 	trimUnticked:     "The seller did not tick %s, which every one has, so the list may be incomplete.",
 
 	mixedVersions: [...]string{"Depends on the version", "Depends on the version"},
+	likely:        "%s, most likely",
 
 	whyFairPrice:      "priced like similar ads",
 	whySuspicious:     "%s below similar ads, which usually means damage, a scam or a typo",
@@ -224,6 +226,7 @@ var lvPhrases = &phrases{
 	trimUnticked:     "Pārdevējs nav atzīmējis: %s, lai gan tas ir katram, tāpēc saraksts var būt nepilnīgs.",
 
 	mixedVersions: [...]string{"Atkarīgs no versijas", "Atkarīga no versijas"},
+	likely:        "%s, visticamāk",
 
 	whyFairPrice:      "cena kā līdzīgiem sludinājumiem",
 	whySuspicious:     "%s lētāk par līdzīgiem; parasti tas nozīmē bojājumus, krāpšanu vai kļūdu",

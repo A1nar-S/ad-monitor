@@ -33,8 +33,15 @@ type Car struct {
 	Inspection      Inspection
 	InspectionUntil time.Time
 	Year            int
-	EngineL         float64 // 0 = unknown
-	MileageKm       float64 // 0 = unknown
+	// Registered is the month of Year, when the ad gives one (ss.com: only
+	// the ad page does); zero = not said.
+	Registered time.Time
+	// Generation is the model's ("C6"), where the generations codebook has
+	// them and can tell; "" = unknown.
+	Generation string
+	EngineL    float64 // 0 = unknown
+	Gears      int     // 0 = unknown (ss.com: only the ad page has it)
+	MileageKm  float64 // 0 = unknown
 	// MileageFromText: the ad's field is empty, its description gave it.
 	// MileageInText is the description's figure when it is another than the
 	// field's (adtext.SameKm), 0 otherwise; which is right is not known.
@@ -85,7 +92,8 @@ var Bodies = []Body{"sedan", "wagon", "hatchback", "suv", "coupe", "convertible"
 // Terms translates one of a source's attr values into this package's
 // vocabulary: for "fuel" a Fuel, for "gearbox" a Gearbox, for "body" a Body,
 // for "inspection" an Inspection, for "equipment" a feature name. "" = no
-// equivalent. A car's "inspection_until" ("2027-02") is read as is.
+// equivalent. A car's "inspection_until" ("2027-02"), "registered" (as it)
+// and "gears" are read as they are.
 type Terms func(key, value string) string
 
 // Knows reports whether term is in the vocabulary for key, so a source can
@@ -156,7 +164,16 @@ func CarOf(l events.ListingDiscovered, terms Terms) (Car, bool) {
 	if until, ok := l.Str("inspection_until"); ok {
 		c.InspectionUntil, _ = time.Parse("2006-01", until)
 	}
+	if month, ok := l.Str("registered"); ok {
+		// The list may give another year since: the seller corrected it.
+		if t, err := time.Parse("2006-01", month); err == nil && t.Year() == c.Year {
+			c.Registered = t
+		}
+	}
+	gears, _ := l.Num("gears")
+	c.Gears = int(gears)
 	c.EngineL, _ = l.Num("engine_l")
+	c.Generation = pickGeneration(generationsOf(c), c.Year, c.Fuel, c.EngineL)
 	c.MileageKm, _ = l.Num("mileage_km")
 	c.Equipment = Translate(terms, "equipment", Strings(l.Attrs["equipment"]))
 	if l.PriceValue != nil {
@@ -202,6 +219,7 @@ type Peer struct {
 	Year      int
 	MileageKm float64  // 0 = unknown
 	Fuel      Fuel     // "" = unknown
+	EngineL   float64  // 0 = unknown
 	Equipment []string // feature names; none = unknown (its ad page was never read) or not ticked
 }
 
@@ -219,6 +237,9 @@ const (
 	kmPerYear = 40000.0
 	// unknownKm is the distance charged when either mileage is unknown.
 	unknownKm = 0.5
+	// alikeEngine: engines are alike when their sizes differ by no more than
+	// this share: a 2.7 and a 3.0, not a 2.0 and a 3.0.
+	alikeEngine = 0.15
 )
 
 // Verdict is how a price compares with similar ads.
@@ -300,8 +321,9 @@ type PriceRating struct {
 }
 
 // RatePrice rates c's price against peers: the nearest ones by year and
-// mileage, at most 15, at least MinPeers. ok is false when there are too few
-// or c has no real price.
+// mileage, at most 15, at least MinPeers; those with an engine like c's when
+// there are enough of them. ok is false when there are too few or c has no
+// real price.
 func RatePrice(c Car, peers []Peer) (PriceRating, bool) {
 	if c.Price < junkPrice {
 		return PriceRating{}, false
@@ -310,7 +332,7 @@ func RatePrice(c Car, peers []Peer) (PriceRating, bool) {
 		Peer
 		dist float64
 	}
-	var near []scored
+	var near, alike []scored
 	for _, p := range peers {
 		if p.Price < junkPrice || c.Fuel != "" && p.Fuel != c.Fuel {
 			continue
@@ -322,6 +344,12 @@ func RatePrice(c Car, peers []Peer) (PriceRating, bool) {
 			d += unknownKm
 		}
 		near = append(near, scored{p, d})
+		if c.EngineL > 0 && p.EngineL > 0 && math.Abs(p.EngineL-c.EngineL) <= alikeEngine*c.EngineL {
+			alike = append(alike, scored{p, d})
+		}
+	}
+	if len(alike) >= MinPeers {
+		near = alike
 	}
 	if len(near) < MinPeers {
 		return PriceRating{}, false

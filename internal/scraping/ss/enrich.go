@@ -2,6 +2,7 @@ package ss
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"regexp"
 	"slices"
@@ -52,7 +53,7 @@ func (c *Client) Enrich(ctx context.Context, l events.ListingDiscovered) (events
 		out.Attrs[k] = v
 	}
 	// l may carry an earlier read: what the page no longer says goes.
-	for _, k := range append(cb.AdKeys(), TextAttr, InspectionUntilAttr, seatsAttr, PhotosAttr) {
+	for _, k := range append(cb.AdKeys(), TextAttr, InspectionUntilAttr, registeredAttr, gearsAttr, seatsAttr, PhotosAttr) {
 		delete(out.Attrs, k)
 	}
 	for k, v := range attrs {
@@ -75,7 +76,16 @@ func (c *Client) adURL(u string) string {
 // "2027-02", read from its ad page.
 const InspectionUntilAttr = "inspection_until"
 
-const seatsAttr = "seats"
+const (
+	// registeredAttr is the month of a car's year, "2017-09".
+	registeredAttr = "registered"
+	gearsAttr      = "gears"
+	seatsAttr      = "seats"
+)
+
+// months are the site's names of them, in the Latvian pages every address is
+// read as (AdURL).
+var months = []string{"janvāris", "februāris", "marts", "aprīlis", "maijs", "jūnijs", "jūlijs", "augusts", "septembris", "oktobris", "novembris", "decembris"}
 
 // PhotosAttr are the addresses of a car's pictures, full size, read from its
 // ad page.
@@ -87,6 +97,8 @@ const maxPhotos = 60
 var (
 	inspectionRe = regexp.MustCompile(`\d{2}\.\d{4}`)
 	leadingNum   = regexp.MustCompile(`^[\d.,\s]+`)
+	gearsRe      = regexp.MustCompile(`\b(\d{1,2}) ātrum`) // "Automāts 6 ātrumi"
+	yearMonthRe  = regexp.MustCompile(`^(\d{4}) (\pL+)$`)  // "2017 septembris"
 )
 
 // ParseAdPage reads a car ad page into codebook-named attrs.
@@ -157,6 +169,15 @@ func (p adPage) attrs(cb *Codebook) map[string]any {
 	if f, ok := cb.Field("region"); ok {
 		o, ok := regionOption(f, contact(doc, "Vieta:"))
 		set("region", o, ok)
+	}
+	if m := yearMonthRe.FindStringSubmatch(cell("18")); m != nil {
+		if i := slices.Index(months, strings.ToLower(m[2])); i >= 0 {
+			attrs[registeredAttr] = fmt.Sprintf("%s-%02d", m[1], i+1)
+		}
+	}
+	if m := gearsRe.FindStringSubmatch(cell("35")); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		attrs[gearsAttr] = float64(n)
 	}
 	if n, err := strconv.Atoi(strings.Fields(cell("1716") + " x")[0]); err == nil {
 		attrs[seatsAttr] = float64(n)

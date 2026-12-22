@@ -225,9 +225,19 @@ func (t trim) validate() error {
 	return nil
 }
 
-// trimOf finds c's model generation, if the codebook has it. The longest
-// matching model name wins: a "Discovery Sport" is no "Discovery".
+// trimOf finds c's model generation, if the codebook has it: the one it is
+// known to be, else by its year. The longest matching model name wins: a
+// "Discovery Sport" is no "Discovery".
 func (b *equipmentBook) trimOf(c Car) (trim, bool) {
+	for _, g := range generationsOf(c) {
+		if g.Name == c.Generation {
+			i := slices.IndexFunc(b.Models, func(t trim) bool { return t.Name == g.Trim })
+			if i < 0 {
+				return trim{}, false
+			}
+			return b.Models[i], true
+		}
+	}
 	var best trim
 	longest := 0
 	for _, t := range b.Models {

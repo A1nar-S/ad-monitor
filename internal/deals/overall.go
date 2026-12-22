@@ -30,6 +30,7 @@ type Ratings struct {
 
 // Rate gathers everything there is to say about c.
 func Rate(c Car, peers []Peer) Ratings {
+	peers = sameGeneration(c, peers)
 	var r Ratings
 	if p, ok := RatePrice(c, peers); ok {
 		r.Price = &p
