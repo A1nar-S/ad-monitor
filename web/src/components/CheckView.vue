@@ -1,18 +1,32 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Archive, CircleAlert, CloudOff, Info, Replace } from 'lucide-vue-next'
+import CheckIdentity from './CheckIdentity.vue'
 import GemCard from './GemCard.vue'
 import PageHeader from './PageHeader.vue'
-import { api, ApiError, type GemCheck, type GemSource } from '../api'
+import {
+  api,
+  ApiError,
+  type CheckedNumber,
+  type GemCheck,
+  type GemSource,
+} from '../api'
 import { locale, t } from '../i18n'
 
 // One listing, rated given its link. The link is pasted, or comes with the
 // address: /check?url=…, or the listing's own path (/msg/lv/…), so swapping
 // the site's domain for this one in a link opens it here.
 const url = ref('')
+// The car's VIN or plate, if the reader has it: it decides the generation.
+// Never put in the address, unlike the link.
+const number = ref('')
+const checkedNumber = ref('') // the one result goes by
 const loading = ref(false)
 const error = ref('')
-const result = ref<GemCheck | null>(null)
+const result = ref<GemCheck | CheckedNumber | null>(null)
+const identified = computed(() =>
+  result.value && 'registers' in result.value ? result.value : null,
+)
 const sources = ref<GemSource[]>([])
 
 const site = computed(() => result.value?.source ?? '')
@@ -79,18 +93,28 @@ let seq = 0
 async function check({ keep = false } = {}) {
   const link = keep ? result.value?.url : url.value.trim()
   if (!link) return
+  // Another listing: the number still there is the last car's.
+  if (
+    !keep &&
+    result.value &&
+    link !== result.value.url &&
+    number.value.trim() === checkedNumber.value
+  )
+    number.value = ''
+  const num = keep ? checkedNumber.value : number.value.trim()
   const n = ++seq
   const lang = locale.value
   loading.value = true
   error.value = ''
   try {
     const [found, all] = await Promise.all([
-      api.checkGem(link),
+      num ? api.checkNumber(link, num) : api.checkGem(link),
       sources.value.length ? sources.value : api.gemSources(),
     ])
     if (n !== seq) return // another link was checked, or the page left
     sources.value = all
     result.value = found
+    checkedNumber.value = num
     if (!keep) {
       url.value = found.url
       const params = new URLSearchParams({ url: found.url })
@@ -157,6 +181,17 @@ onMounted(() => {
         @paste="pasted"
         @focus="($event.target as HTMLInputElement).select()"
       />
+      <input
+        v-model="number"
+        type="text"
+        autocomplete="off"
+        autocapitalize="characters"
+        spellcheck="false"
+        maxlength="40"
+        class="field min-w-0 flex-1 basis-52 sm:max-w-64"
+        :placeholder="t('check.number')"
+        :aria-label="t('check.number')"
+      />
       <button class="btn-primary" :disabled="loading || !url.trim()">
         {{ loading ? t('check.checking') : t('check.check') }}
       </button>
@@ -195,6 +230,12 @@ onMounted(() => {
             :class="n.warn ? 'text-warning-600' : 'text-brand-600'"
           />{{ n.text }}
         </div>
+        <CheckIdentity
+          v-if="checkedNumber"
+          :key="`${result.url} ${checkedNumber}`"
+          :number="checkedNumber"
+          :checked="identified"
+        />
         <ul v-if="result.gem">
           <GemCard
             :key="`${result.url} ${result.gem.externalId}`"
@@ -204,6 +245,7 @@ onMounted(() => {
             expanded
           />
         </ul>
+        <CheckIdentity v-if="!checkedNumber" number="" :checked="null" />
         <p v-if="result.live && result.gem" class="text-xs text-gray-500">
           {{ t('check.source', { site }) }}
         </p>

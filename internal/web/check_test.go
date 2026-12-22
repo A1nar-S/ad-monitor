@@ -13,9 +13,10 @@ import (
 )
 
 type fakeCheck struct {
-	calls int
-	live  bool
-	err   error
+	calls  int
+	live   bool
+	err    error
+	number string
 }
 
 func (*fakeCheck) Address(raw string) (url, source, category string, err error) {
@@ -31,6 +32,12 @@ func (f *fakeCheck) Check(_ context.Context, url, source, category string) (gems
 		return gems.Checked{}, f.err
 	}
 	return gems.Checked{Source: source, Category: category, URL: url, Status: gems.CheckActive, Live: f.live, Gem: &gems.Gem{Buy: "good"}, Rated: true}, nil
+}
+
+func (f *fakeCheck) Identify(_ context.Context, c gems.Checked, number string) (gems.Checked, error) {
+	f.number = number
+	c.Identity = &gems.Identity{Kind: "vin", Conflicts: []string{"year"}}
+	return c, nil
 }
 
 func TestCheckEndpoint(t *testing.T) {

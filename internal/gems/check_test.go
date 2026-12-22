@@ -2,6 +2,7 @@ package gems
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -125,5 +126,44 @@ func TestCheck(t *testing.T) {
 	c := &Checker{Service: NewService(nil, things{}), Sources: sources.NewRegistry(&checkSite{})}
 	if _, _, _, err := c.Address("https://elsewhere/a"); !errors.Is(err, ErrNotAd) {
 		t.Errorf("another site's address: %v, want ErrNotAd", err)
+	}
+}
+
+func TestCheckIdentify(t *testing.T) {
+	red := thing("1", 7000, "red", 2020)
+	red.Feed, red.URL = "things/sell", "https://x/a"
+	site := &checkSite{page: sources.AdPage{Listing: red}}
+	c := &Checker{Service: NewService(nil, things{}), Store: &checkStore{}, Sources: sources.NewRegistry(site)}
+	ctx := context.Background()
+	found, err := c.Check(ctx, "https://x/a", "site", "things")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site.err = errors.New("asked again") // identifying asks no site
+
+	got, err := c.Identify(ctx, found, "blue-42")
+	if err != nil || got.Identity == nil || got.Identity.Generation != "blue" || got.Identity.Conflicts == nil || !got.Rated || got.Gem.Attrs["colour"] != "blue" {
+		t.Errorf("identified: %+v, gem %+v, %v; want it rated as a blue one", got, got.Gem, err)
+	}
+	if g := got.In("lv").Gem; g.Overall != "labi" {
+		t.Errorf("in Latvian: %+v", g)
+	}
+	if raw, _ := json.Marshal(got); strings.Contains(string(raw), "42") {
+		t.Errorf("the answer holds the number: %s", raw)
+	}
+	if found.Identity != nil || found.Gem.Attrs["colour"] != "red" || red.Attrs["colour"] != "red" {
+		t.Errorf("what was found changed: %+v", found)
+	}
+	if got, err := c.Identify(ctx, found, "junk"); err != nil || got.Identity.Problem != "length" || got.Gem != found.Gem {
+		t.Errorf("a bad number: %+v, %v; want the verdict as it was", got, err)
+	}
+
+	site.err = sources.ErrGone
+	gone, err := c.Check(ctx, "https://x/a", "site", "things")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.Identify(ctx, gone, "blue-42"); err != nil || got.Gem != nil || got.Identity.Generation != "blue" {
+		t.Errorf("a removed ad: %+v, %v", got, err)
 	}
 }

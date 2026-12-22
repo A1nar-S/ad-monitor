@@ -262,6 +262,11 @@ type API struct {
 	RequestGap time.Duration
 	// RequestTimeout bounds one price-watch page read.
 	RequestTimeout time.Duration
+	// SynsbasenKey is for the Danish vehicle register; empty = it is not asked.
+	SynsbasenKey string
+	// HistoryPerDay is how many foreign register lookups a user may make in
+	// a day; 0 = none.
+	HistoryPerDay int
 	// Chat platforms the bot serves; none = dashboard only.
 	DiscordBotToken  string
 	TelegramBotToken string
@@ -277,6 +282,8 @@ func APIFromEnv() (API, error) {
 		FeedCollapseAt:   envInt("FEED_COLLAPSE_AT", 3),
 		RequestGap:       time.Duration(envInt("REQUEST_GAP_SECONDS", 2)) * time.Second,
 		RequestTimeout:   time.Duration(envInt("REQUEST_TIMEOUT", 30)) * time.Second,
+		SynsbasenKey:     os.Getenv("SYNSBASEN_API_KEY"),
+		HistoryPerDay:    envInt("HISTORY_LOOKUPS_PER_DAY", 10),
 		DiscordBotToken:  os.Getenv("DISCORD_BOT_TOKEN"),
 		TelegramBotToken: os.Getenv("TELEGRAM_BOT_TOKEN"),
 		GuildID:          os.Getenv("DISCORD_GUILD_ID"),

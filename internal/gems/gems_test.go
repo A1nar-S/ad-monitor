@@ -71,6 +71,16 @@ func (things) Rater(_ sources.Source, items []Item) (Rater, bool) {
 	return &thingRater{items: items}, true
 }
 
+// Identify: a number that starts with a colour says the thing is of it.
+func (things) Identify(_ sources.Source, l events.ListingDiscovered, number string) (Identity, events.ListingDiscovered) {
+	colour, _, ok := strings.Cut(number, "-")
+	if !ok {
+		return Identity{Problem: "length"}, l
+	}
+	l.Attrs = map[string]any{"colour": colour}
+	return Identity{Kind: "vin", Generation: colour}, l
+}
+
 type thingRater struct{ items []Item }
 
 func (r *thingRater) Update(i int, it Item) { r.items[i] = it }

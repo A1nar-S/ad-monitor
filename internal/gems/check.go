@@ -67,8 +67,11 @@ type Checked struct {
 	ForSale bool `json:"forSale"`
 	// Replaced is the stored ad that had the address before this one.
 	Replaced *Replaced `json:"replaced,omitempty"`
+	// Identity is what the number given with the listing says (Identify).
+	Identity *Identity `json:"identity,omitempty"`
 
 	translations map[string]Text
+	item         Item // the ad, to rate again; zero without a Gem
 }
 
 // In is c with its texts in lang, where it has them; c stays as it is.
@@ -184,9 +187,41 @@ func (c *Checker) Check(ctx context.Context, url, source, category string) (Chec
 		return Checked{}, err
 	}
 	g := gemOf(it, x)
-	out.Gem, out.Rated, out.translations = &g, rated, x.Translations
+	out.Gem, out.Rated, out.translations, out.item = &g, rated, x.Translations, it
 	c.reportGone(ctx, gone)
 	return out, nil
+}
+
+// Identify is ch, what Check found, with what the ad's identity number says
+// and a verdict that goes by it. It asks no site. The number is not kept:
+// neither the answer nor an error holds it.
+func (c *Checker) Identify(ctx context.Context, ch Checked, number string) (Checked, error) {
+	cat, _ := c.Service.Category(ch.Category)
+	idf, ok := cat.(Identifier)
+	if !ok {
+		return ch, nil
+	}
+	src := c.Sources.Lookup(ch.Source)
+	id, l := idf.Identify(src, ch.item.Listing, number)
+	id.Conflicts = nonNil(id.Conflicts)
+	ch.Identity = &id
+	if ch.Gem == nil || id.Generation == "" {
+		return ch, nil // nothing the verdict did not know
+	}
+	scan, ok := src.(sources.Scannable)
+	if !ok {
+		return ch, nil
+	}
+	scope, _ := scan.ScanScope(ch.Category)
+	it := ch.item
+	it.Listing = l
+	x, rated, err := c.rate(ctx, cat, src, scope.Location, it)
+	if err != nil {
+		return Checked{}, err
+	}
+	g := gemOf(it, x)
+	ch.Gem, ch.Rated, ch.translations = &g, rated, x.Translations
+	return ch, nil
 }
 
 // reportTimeout bounds how long an answer waits for the gone to be reported.

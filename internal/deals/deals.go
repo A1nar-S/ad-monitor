@@ -173,7 +173,11 @@ func CarOf(l events.ListingDiscovered, terms Terms) (Car, bool) {
 	gears, _ := l.Num("gears")
 	c.Gears = int(gears)
 	c.EngineL, _ = l.Num("engine_l")
-	c.Generation = pickGeneration(generationsOf(c), c.Year, c.Fuel, c.EngineL)
+	gens := generationsOf(c)
+	c.Generation = pickGeneration(gens, c.Year, c.Fuel, c.EngineL)
+	if name, ok := l.Str(VINGenerationAttr); ok && slices.ContainsFunc(gens, func(g generation) bool { return g.Name == name }) {
+		c.Generation = name
+	}
 	c.MileageKm, _ = l.Num("mileage_km")
 	c.Equipment = Translate(terms, "equipment", Strings(l.Attrs["equipment"]))
 	if l.PriceValue != nil {

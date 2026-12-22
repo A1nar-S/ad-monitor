@@ -1,0 +1,26 @@
+{
+  "data": {
+    "id": 9000000000000001,
+    "registration": "ZZ00000",
+    "vin": "WAUZZZ4FZBN000001",
+    "first_registration_date": "2011-07-14",
+    "status": "Afmeldt",
+    "registration_status": "Afmeldt",
+    "kind": "Personbil",
+    "category": "M1",
+    "model_year": 2011,
+    "fuel_type": "Diesel",
+    "mileage": 371000,
+    "mileage_annual_average": 37100,
+    "brand_and_model": "AUDI A6",
+    "brand": "AUDI",
+    "model": "A6",
+    "last_inspection_date": "2021-07-07",
+    "last_inspection_result": "Godkendt",
+    "inspections": [
+      {"id": 1, "vehicle_id": 1, "registration": "ZZ00000", "vin": "WAUZZZ4FZBN000001", "date": "2017-06-30", "result": "Godkendt", "mileage": 255000, "pdf": "https://example.test/1"},
+      {"id": 2, "vehicle_id": 1, "registration": "ZZ00000", "vin": "WAUZZZ4FZBN000001", "date": "2021-07-07", "result": "Godkendt", "mileage": 371000, "pdf": "https://example.test/2"},
+      {"id": 3, "vehicle_id": 1, "registration": "ZZ00000", "vin": "WAUZZZ4FZBN000001", "date": "2019-07-02", "result": "Betinget godkendt", "mileage": null, "pdf": "https://example.test/3"}
+    ]
+  }
+}

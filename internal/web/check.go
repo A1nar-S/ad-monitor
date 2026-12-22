@@ -15,6 +15,8 @@ import (
 type GemCheck interface {
 	Address(raw string) (url, source, category string, err error)
 	Check(ctx context.Context, url, source, category string) (gems.Checked, error)
+	// Identify adds what the car's VIN or plate says; it asks no site.
+	Identify(ctx context.Context, c gems.Checked, number string) (gems.Checked, error)
 }
 
 const (
@@ -97,7 +99,21 @@ func (c *checkCache) put(url string, v gems.Checked, now time.Time) {
 
 // checkGem: ?url= (a listing's address, as copied from the site) &lang=.
 func (s *server) checkGem(w http.ResponseWriter, r *http.Request, o subscriptions.Owner) {
-	raw := r.URL.Query().Get("url")
+	if c, ok := s.check(w, r, o, r.URL.Query().Get("url")); ok {
+		writeJSON(w, http.StatusOK, c.In(checkLang(r.URL.Query().Get("lang"))))
+	}
+}
+
+func checkLang(lang string) string {
+	if !langCode.MatchString(lang) {
+		return ""
+	}
+	return lang
+}
+
+// check is what is known of the listing at raw, asking its site if that was
+// not done lately. When ok is false it has answered.
+func (s *server) check(w http.ResponseWriter, r *http.Request, o subscriptions.Owner, raw string) (c gems.Checked, ok bool) {
 	if raw == "" || len(raw) > maxCheckURL {
 		writeError(w, http.StatusBadRequest, "url must be a listing's address")
 		return
@@ -110,19 +126,14 @@ func (s *server) checkGem(w http.ResponseWriter, r *http.Request, o subscription
 	if s.fail(w, err) {
 		return
 	}
-	lang := r.URL.Query().Get("lang")
-	if !langCode.MatchString(lang) {
-		lang = ""
-	}
 	if c, ok := s.checks.get(url, time.Now()); ok {
-		writeJSON(w, http.StatusOK, c.In(lang))
-		return
+		return c, true
 	}
 	if !s.checking.allow(o.UserID, source, time.Now()) {
 		writeError(w, http.StatusTooManyRequests, "Wait a few seconds before checking another listing.")
 		return
 	}
-	c, err := s.GemCheck.Check(r.Context(), url, source, category)
+	c, err = s.GemCheck.Check(r.Context(), url, source, category)
 	if errors.Is(err, gems.ErrUnreachable) {
 		writeError(w, http.StatusBadGateway, source+" didn't answer; try again in a moment.")
 		return
@@ -133,5 +144,5 @@ func (s *server) checkGem(w http.ResponseWriter, r *http.Request, o subscription
 	if c.Live { // one the site did not answer for is asked again
 		s.checks.put(url, c, time.Now())
 	}
-	writeJSON(w, http.StatusOK, c.In(lang))
+	return c, true
 }

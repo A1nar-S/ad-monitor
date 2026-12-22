@@ -29,6 +29,7 @@ event-driven direction is the one we are building towards.
    - `internal/listings`: persistence, upsert, new-listing detection. Owns the `listings` table.
    - `internal/notifications`: `Notifier` interface, idempotent `Service`, one subpackage per channel (`discord`, `telegram`).
    - `internal/subscriptions`: users, channels, searches, matching.
+   - `internal/history`: what foreign vehicle registers know of a car, asked by a signed-in user.
    - `internal/platform`: config, db/migrations runner, later kafka/otel/logging helpers.
 3. **Runtime architecture:** Kafka event bus with services
   `scraper -> ingest (outbox) -> matcher -> notifier`, plus `api` and a dashboard
@@ -156,6 +157,21 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   against the stored ads of its make and model. It says when the ad ended or its link was another ad, and reports those
   gone to ingest; if the site does not answer it shows the stored ad. Links are rebuilt on ss.com's own base. Kept
   5 minutes; limited per user, per site, and for all guests together.
+- **VIN check** (the same page's second box; `POST /api/gems/check` with `{url, number, lang}`, guests too):
+  `internal/deals/vin` tells a VIN from a plate and decodes it offline: maker (first three characters), for VW Group makes
+  the model code (positions 7-8) and the model year (position 10) only for makes that keep one there in Europe. A code
+  that is not listed is not told; `Knows`/`KnowsModel` keep it from accusing an ad of a make or model the tables lack.
+  `deals.Identify` compares it with the ad (make, model, generation, a model year more than one off) and the car is rated
+  again as the VIN's generation (`deals.VINGenerationAttr`, put on a copy of the ad for that one rating). The ad's page is
+  not read again: `Checker.Identify` works on what `Check` found, and the 5-minute cache never holds a VIN's result.
+- **Foreign registers** (`internal/history`, `POST /api/history`): signed-in users only, one lookup at a time on the whole
+  server, `HISTORY_LOOKUPS_PER_DAY` (10) per user and UTC day; answers, "not found" too, are used again for 30 days and
+  then do not count. `HistoryProvider` adapters: Synsbasen (Denmark, by VIN; off without `SYNSBASEN_API_KEY`; only their
+  200s count against the plan) and RDW open data (the Netherlands, by Dutch plate; it publishes no mileages, only whether
+  the readings are logical and the last one's year). A reading 1000 km or more over the ad's is marked. The api service
+  owns the tables. CSDD, carVertical and Tjekbil are links that copy the number: no login or request is automated.
+- **VINs and plates are personal:** request bodies only (never our URLs), no logs or error texts (`getJSON` drops
+  `*url.Error`'s address), a hash in `history_reports`, stripped from the export's texts, never read from ss.com ads.
 - **Car verdicts** (`internal/deals`): overall, price vs similar stored ads, mileage for its age, engine/gearbox
   reputation and trim level (`deals/codebook/*.json`). The score is a weighted sum of parts x ∈ [−1, 1] (`score.go`):
   price 3 (z = gap in euros / `max(0.12·m, 0.2·√(15000·m))`, m the peers' median: 20% at 15 000 €,

@@ -3,6 +3,7 @@ package cars
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -303,5 +304,59 @@ func TestAudiA6(t *testing.T) {
 	}
 	if l := lines["equipment"]; !strings.Contains(l.Subject+l.Text, "Audi A6 C6") {
 		t.Errorf("equipment = %+v, want the C6's", l)
+	}
+}
+
+// A VIN settles which generation a car is, and so what it is compared with.
+func TestIdentify(t *testing.T) {
+	audi := func(id string, year, litres, price float64) gems.Item {
+		return gems.Item{Active: true, Listing: events.ListingDiscovered{
+			Source: "ss.com", ExternalID: id, Feed: "cars/sell", Location: "cars/audi/a6", PriceValue: &price,
+			Attrs: map[string]any{"make": "Audi", "model": "A6", "year": year, "engine_l": litres, "fuel": "diesel", "mileage_km": 200000.0},
+		}}
+	}
+	it := audi("it", 2011, 3.0, 9000) // a C6 or a C7
+	var peers []gems.Item
+	for i := range 6 {
+		id := string(rune('a' + i))
+		peers = append(peers, audi("c6"+id, 2010, 3.0, 6000), audi("c7"+id, 2012, 3.0, 12000))
+	}
+	diff := func(l events.ListingDiscovered) (string, float64) {
+		x := it
+		x.Listing = l
+		r, _ := Category{}.Rater(site{}, append([]gems.Item{x}, peers...))
+		got, ok := r.Rate(0)
+		if !ok || got.PriceDiff == nil {
+			t.Fatalf("not rated: %+v", got)
+		}
+		gen, _ := got.Attrs["generation"].(string)
+		return gen, *got.PriceDiff
+	}
+	for _, tt := range []struct {
+		number, kind, gen string // gen: what it is rated as
+		dear              bool
+		conflicts         []string
+	}{
+		{"WAUZZZ4FZBN000001", "vin", "C6", true, nil},
+		{"WAUZZZ4GZBN000001", "vin", "C7", false, nil},
+		{"WAUZZZ8KZBN000001", "vin", "", false, []string{"model"}}, // an A4's
+		{"AB-1234", "plate", "", false, nil},
+		{"WAUZZZ4F", "plate", "", false, nil},
+		{"WAUZZZ4FZBN00001", "", "", false, nil},
+	} {
+		id, l := Category{}.Identify(site{}, it.Listing, tt.number)
+		if id.Kind != tt.kind || (id.Problem == "") != (tt.kind != "") || !slices.Equal(id.Conflicts, tt.conflicts) {
+			t.Errorf("%s: %+v, want a %q with conflicts %v", tt.number, id, tt.kind, tt.conflicts)
+		}
+		gen, d := diff(l)
+		if gen != tt.gen || tt.gen != "" && (d > 0.2) != tt.dear {
+			t.Errorf("%s: rated as %q, %+.2f from the market; want %q, dear %v", tt.number, gen, d, tt.gen, tt.dear)
+		}
+		if s := fmt.Sprint(id, l); len(tt.number) == 17 && strings.Contains(s, tt.number) {
+			t.Errorf("%s is kept: %s", tt.number, s)
+		}
+	}
+	if _, ok := it.Listing.Attrs[deals.VINGenerationAttr]; ok {
+		t.Error("the listing itself changed")
 	}
 }

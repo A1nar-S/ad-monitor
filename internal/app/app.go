@@ -35,6 +35,7 @@ import (
 	"github.com/A1nar-S/advertisiment-monitoring/internal/dashboard"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/gems"
+	"github.com/A1nar-S/advertisiment-monitoring/internal/history"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/listings"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/matching"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/notifications"
@@ -551,7 +552,12 @@ func API(ctx context.Context, cfg config.API, reg sources.Registry) error {
 	gemList := gems.NewService(pool, gemCategories()...)
 	match := matching.NewService(pool, subs, reg)
 	subs.WithMatchLog(match)
-	if err := migrate(ctx, []func(context.Context) error{subs.Migrate},
+	registers := []history.HistoryProvider{history.RDW()}
+	if cfg.SynsbasenKey != "" {
+		registers = append(registers, history.Synsbasen(cfg.SynsbasenKey))
+	}
+	abroad := history.NewService(pool, cfg.HistoryPerDay, registers...)
+	if err := migrate(ctx, []func(context.Context) error{subs.Migrate, abroad.Migrate},
 		store.AwaitSchema, gemList.AwaitSchema, match.AwaitSchema); err != nil {
 		return err
 	}
@@ -579,6 +585,7 @@ func API(ctx context.Context, cfg config.API, reg sources.Registry) error {
 			Watches: subs, Pages: pages.New(10*time.Second, cfg.RequestGap), MaxWatches: cfg.MaxWatches,
 			Gems: gemList, GemSources: gemSources(reg, gemList),
 			GemCheck: &gems.Checker{Service: gemList, Store: gemStore{store}, Sources: reg, KeepAdPage: pub.adPage},
+			History:  abroad,
 			RequestGemScan: func(ctx context.Context, r events.GemScanRequested) error {
 				return producer.Publish(ctx, cfg.Topic(events.TopicGemScansRequested), r.Source+"/"+r.Category, r)
 			},

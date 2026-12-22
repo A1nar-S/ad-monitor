@@ -68,6 +68,8 @@ type Config struct {
 	RequestGemScan func(context.Context, events.GemScanRequested) error
 	// GemCheck rates a listing given its address; nil turns it off.
 	GemCheck GemCheck
+	// History asks foreign registers about a car; nil turns it off.
+	History History
 }
 
 const (

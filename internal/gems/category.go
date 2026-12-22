@@ -27,6 +27,29 @@ type Category interface {
 	Belongs(src sources.Source, l events.ListingDiscovered) bool
 }
 
+// Identifier is a Category that can tell more of an item from its identity
+// number: a car's from its VIN.
+type Identifier interface {
+	// Identify reads number, as someone typed it, and compares it with l, an
+	// ad of src. It returns l with what the rating needs to know of it
+	// added, l itself staying as it is; never the number.
+	Identify(src sources.Source, l events.ListingDiscovered, number string) (Identity, events.ListingDiscovered)
+}
+
+// Identity is what an identity number says. It does not hold the number.
+type Identity struct {
+	Kind       string `json:"kind"`              // "vin", "plate"; "" = neither
+	Problem    string `json:"problem,omitempty"` // what is wrong with it then: "length", "letters"
+	Country    string `json:"country,omitempty"` // a plate's, where its form tells: "LV", "NL"
+	Make       string `json:"make,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Generation string `json:"generation,omitempty"`
+	Year       int    `json:"year,omitempty"` // the model year
+	// Conflicts are what the ad says otherwise: "make", "model",
+	// "generation", "year".
+	Conflicts []string `json:"conflicts"`
+}
+
 // Item is a stored listing a scan rates and compares with.
 type Item struct {
 	Listing  events.ListingDiscovered // ad-page details merged into Attrs

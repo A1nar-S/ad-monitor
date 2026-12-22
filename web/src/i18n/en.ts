@@ -74,6 +74,71 @@ const en = {
     wait: 'Wait a few seconds before checking another listing.',
     unreachable: 'The site did not answer. Try again in a moment.',
     failed: "Couldn't check the listing. Try again.",
+    number: 'VIN or foreign plate (optional)',
+    id: {
+      title: 'VIN or plate',
+      decoded: 'Decoded from the VIN itself.',
+      decides: 'It decides the generation the car is compared with.',
+      year: 'model year {year}',
+      unknownMaker: 'A valid VIN, but of a maker this site does not know.',
+      plate: 'A number plate. Only a VIN or a Dutch plate can be looked up.',
+      plateLv: 'This looks like a Latvian plate: check it on CSDD.',
+      plateNl: 'A Dutch plate.',
+      problem: 'That is not a VIN or a plate.',
+      problems: {
+        length:
+          'That is not a VIN or a plate: a VIN has exactly 17 characters.',
+        letters:
+          'That is not a VIN: it has a character no VIN has. The letters I, O and Q are never used; look for 1 and 0.',
+      },
+      conflict: 'The VIN does not match the listing.',
+      conflicts: {
+        make: 'The VIN is of another make than the listing. It may be another car’s.',
+        model:
+          'The VIN is of another model than the listing. It may be another car’s.',
+        generation:
+          'The VIN is of another generation than the listing’s year and engine suggest.',
+        year: 'The VIN’s model year is more than a year off the listing’s.',
+      },
+    },
+    registers: {
+      synsbasen: 'Denmark (Synsbasen)',
+      rdw: 'The Netherlands (RDW)',
+    },
+    history: {
+      ask: 'Look up abroad',
+      asking: 'Asking…',
+      sends: 'Sends the number to: {names}.',
+      signIn: 'Sign in to look the car up in foreign registers.',
+      noRegister: 'No foreign register is set up here to look up a VIN.',
+      limit: 'You have made today’s lookups. Try again tomorrow.',
+      busy: 'Another lookup is running. Try again in a moment.',
+      failed: "Couldn't look the car up. Try again.",
+      asked: 'as of {date}',
+      registered: 'first registered {date}',
+      notFound:
+        'Not found: never registered there, or there is no data. It does not mean the car is fine.',
+      unavailable: 'The register did not answer.',
+      again: 'Try again',
+      higher:
+        'An older reading is higher than the listing’s {km} km: the mileage may have been turned back.',
+      illogical:
+        'The register judges the odometer illogical: a later reading was lower than an earlier one.',
+      logical: 'The register judges the readings logical.',
+      noVerdict: 'The register gives no judgement of the readings.',
+      lastYear: 'Last reading: {year}.',
+      noFigures: 'It does not publish the mileage itself.',
+      noReadings: 'No mileage recorded.',
+      date: 'Date',
+      mileage: 'Mileage',
+      km: '{km} km',
+    },
+    sites: {
+      hint: 'Copies the number and opens the site; paste it there.',
+      hintEmpty: 'Opens the site in a new tab.',
+      copied: '{number} copied',
+      copyFailed: "Couldn't copy the number. Copy it by hand.",
+    },
   },
 
   prefs: {

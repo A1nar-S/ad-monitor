@@ -5,10 +5,14 @@
 package cars
 
 import (
+	"maps"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/A1nar-S/advertisiment-monitoring/internal/deals"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/deals/adtext"
+	"github.com/A1nar-S/advertisiment-monitoring/internal/deals/vin"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/gems"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/sources"
@@ -17,7 +21,10 @@ import (
 // Category implements gems.Category for cars.
 type Category struct{}
 
-var _ gems.Category = Category{}
+var (
+	_ gems.Category   = Category{}
+	_ gems.Identifier = Category{}
+)
 
 // ID is the sources' category ID.
 func (Category) ID() string { return "cars" }
@@ -76,6 +83,31 @@ func (Category) Brief(src sources.Source, l events.ListingDiscovered) (string, m
 		}
 	}
 	return l.Title, map[string]any{}
+}
+
+// Identify reads a car's VIN, or its plate. A generation the VIN tells is put
+// in l for the rating.
+func (Category) Identify(src sources.Source, l events.ListingDiscovered, number string) (gems.Identity, events.ListingDiscovered) {
+	n, problem := vin.Read(number)
+	out := gems.Identity{Kind: n.Kind, Problem: problem, Country: n.Country}
+	if n.Kind != vin.VIN {
+		return out, l
+	}
+	var c deals.Car
+	if ads, ok := src.(sources.CarAds); ok {
+		c, _ = deals.CarOf(l, ads.CarTerm)
+	}
+	id := deals.Identify(c, vin.Decode(n, time.Now()))
+	out.Make, out.Model, out.Generation, out.Year, out.Conflicts = id.Make, id.Model, id.Generation, id.Year, id.Conflicts
+	// The VIN of another make or model says nothing of this car.
+	if id.Generation != "" && !slices.Contains(id.Conflicts, deals.OtherMake) && !slices.Contains(id.Conflicts, deals.OtherModel) {
+		l.Attrs = maps.Clone(l.Attrs)
+		if l.Attrs == nil {
+			l.Attrs = map[string]any{}
+		}
+		l.Attrs[deals.VINGenerationAttr] = id.Generation
+	}
+	return out, l
 }
 
 func heading(c deals.Car) string { return c.Make + " " + c.Model }

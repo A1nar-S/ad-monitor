@@ -147,6 +147,35 @@ export type GemCheck = {
   replaced?: { title: string; price: string }
 }
 
+// The VIN or plate given with a listing, decoded. It does not hold it.
+export type Identity = {
+  kind: 'vin' | 'plate' | '' // '': neither, see problem
+  problem?: string // 'length', 'letters'
+  country?: string // a plate's, where its form tells
+  make?: string
+  model?: string
+  generation?: string
+  year?: number // the model year
+  conflicts: string[] // what the ad says otherwise
+}
+
+export type CheckedNumber = GemCheck & {
+  identity?: Identity
+  registers: string[] // the foreign ones that can be asked
+}
+
+// What a foreign register said of a vehicle.
+export type VehicleReport = {
+  source: string
+  status: 'found' | 'not_found' | 'unavailable'
+  asked: string
+  vehicle?: string
+  registered?: string
+  readings: { date: string; km: number; higher?: boolean }[]
+  odometer?: 'logical' | 'illogical' | 'no_verdict'
+  odometerYear?: number
+}
+
 export type GemQuery = {
   // Words the ad's text must have.
   q?: string
@@ -385,6 +414,18 @@ export const api = {
       'GET',
       `/api/gems/check?${new URLSearchParams({ url, lang: locale.value })}`,
     ),
+  // In the body: a VIN or plate has no place in an address.
+  checkNumber: (url: string, number: string) =>
+    call<CheckedNumber>('POST', '/api/gems/check', {
+      url,
+      number,
+      lang: locale.value,
+    }),
+  vehicleHistory: (number: string, mileageKm: number) =>
+    call<{ reports: VehicleReport[] }>('POST', '/api/history', {
+      number,
+      mileageKm,
+    }),
 
   watches: (all = false) =>
     call<Watch[]>('GET', `/api/watches${all ? '?all=1' : ''}`),

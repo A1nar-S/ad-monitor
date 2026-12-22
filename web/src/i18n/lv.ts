@@ -74,6 +74,72 @@ const lv: Messages = {
     wait: 'Pirms nākamās pārbaudes uzgaidiet dažas sekundes.',
     unreachable: 'Vietne neatbildēja. Pēc brīža mēģiniet vēlreiz.',
     failed: 'Neizdevās pārbaudīt sludinājumu. Mēģiniet vēlreiz.',
+    number: 'VIN vai ārvalstu numurzīme (nav obligāti)',
+    id: {
+      title: 'VIN vai numurzīme',
+      decoded: 'Nolasīts no paša VIN.',
+      decides: 'Tas nosaka paaudzi, ar kuru auto tiek salīdzināts.',
+      year: '{year}. modeļa gads',
+      unknownMaker: 'VIN ir derīgs, bet šī vietne nepazīst tā ražotāju.',
+      plate:
+        'Numurzīme. Ārvalstu reģistros var meklēt tikai pēc VIN vai Nīderlandes numurzīmes.',
+      plateLv: 'Izskatās pēc Latvijas numurzīmes: pārbaudiet to CSDD.',
+      plateNl: 'Nīderlandes numurzīme.',
+      problem: 'Tas nav ne VIN, ne numurzīme.',
+      problems: {
+        length: 'Tas nav ne VIN, ne numurzīme: VIN ir tieši 17 zīmes.',
+        letters:
+          'Tas nav VIN: tajā ir zīme, kādas VIN nemēdz būt. Burtus I, O un Q neizmanto nekad; tur jābūt 1 vai 0.',
+      },
+      conflict: 'VIN neatbilst sludinājumam.',
+      conflicts: {
+        make: 'VIN ir citas markas auto nekā sludinājumā. Tas var būt no cita auto.',
+        model:
+          'VIN ir cita modeļa auto nekā sludinājumā. Tas var būt no cita auto.',
+        generation:
+          'VIN ir citas paaudzes auto, nekā liecina sludinājuma gads un dzinējs.',
+        year: 'VIN modeļa gads atšķiras no sludinājumā norādītā gada vairāk nekā par vienu gadu.',
+      },
+    },
+    registers: {
+      synsbasen: 'Dānija (Synsbasen)',
+      rdw: 'Nīderlande (RDW)',
+    },
+    history: {
+      ask: 'Meklēt ārvalstīs',
+      asking: 'Meklē…',
+      sends: 'Numurs tiks nosūtīts: {names}.',
+      signIn: 'Pierakstieties, lai meklētu auto ārvalstu reģistros.',
+      noRegister:
+        'Šeit nav iestatīts neviens ārvalstu reģistrs meklēšanai pēc VIN.',
+      limit: 'Šodienas meklējumi ir izmantoti. Mēģiniet rīt.',
+      busy: 'Pašlaik notiek cits meklējums. Pēc brīža mēģiniet vēlreiz.',
+      failed: 'Neizdevās meklēt. Mēģiniet vēlreiz.',
+      asked: 'dati iegūti {date}',
+      registered: 'pirmo reizi reģistrēts {date}',
+      notFound:
+        'Nav atrasts: tur nekad nav bijis reģistrēts vai arī nav datu. Tas nenozīmē, ka ar auto viss ir kārtībā.',
+      unavailable: 'Reģistrs neatbildēja.',
+      again: 'Mēģināt vēlreiz',
+      higher:
+        'Agrāks rādījums ir lielāks nekā sludinājumā norādītie {km} km: nobraukums var būt sagrozīts.',
+      illogical:
+        'Reģistrs odometra rādījumus vērtē kā neloģiskus: vēlāks rādījums bijis mazāks par agrāku.',
+      logical: 'Reģistrs odometra rādījumus vērtē kā loģiskus.',
+      noVerdict: 'Reģistrs odometra rādījumus nevērtē.',
+      lastYear: 'Pēdējais rādījums: {year}. gadā.',
+      noFigures: 'Pašu nobraukumu tas nepublicē.',
+      noReadings: 'Nobraukums nav reģistrēts.',
+      date: 'Datums',
+      mileage: 'Nobraukums',
+      km: '{km} km',
+    },
+    sites: {
+      hint: 'Nokopē numuru un atver vietni; ielīmējiet to tur.',
+      hintEmpty: 'Atver vietni jaunā cilnē.',
+      copied: '{number} nokopēts',
+      copyFailed: 'Neizdevās nokopēt numuru. Nokopējiet to pašrocīgi.',
+    },
   },
 
   prefs: {

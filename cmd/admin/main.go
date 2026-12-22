@@ -25,6 +25,7 @@ import (
 
 	"github.com/A1nar-S/advertisiment-monitoring/internal/app"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/gems"
+	"github.com/A1nar-S/advertisiment-monitoring/internal/history"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/listings"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/matching"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/notifications"
@@ -84,7 +85,8 @@ func run() error {
 	// No Notifier is needed for maintenance, only the deliveries table.
 	notify := notifications.NewService(pool, 0)
 	gemScans := gems.NewService(pool)
-	for _, m := range []func(context.Context) error{store.Migrate, subs.Migrate, match.Migrate, notify.Migrate, gemScans.Migrate} {
+	abroad := history.NewService(pool, 0)
+	for _, m := range []func(context.Context) error{store.Migrate, subs.Migrate, match.Migrate, notify.Migrate, gemScans.Migrate, abroad.Migrate} {
 		if err := m(ctx); err != nil {
 			return err
 		}

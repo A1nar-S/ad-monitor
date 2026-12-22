@@ -48,6 +48,10 @@ func (s *server) routeGems(mux *http.ServeMux) {
 	mux.Handle("GET /api/gems/scan", s.guestOK(s.gemScan))
 	if s.GemCheck != nil {
 		mux.Handle("GET /api/gems/check", s.guestOK(s.checkGem))
+		mux.Handle("POST /api/gems/check", s.guestOK(s.checkNumber))
+		if s.History != nil {
+			mux.Handle("POST /api/history", s.auth(s.lookUpHistory))
+		}
 	}
 	mux.Handle("POST /api/gems/scan", s.auth(s.admin(s.requestGemScan)))
 }
