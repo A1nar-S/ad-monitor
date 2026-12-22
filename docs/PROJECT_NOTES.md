@@ -159,6 +159,14 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   upkeep. The vocabulary is English; sources translate via
   `CarAds.CarTerm` (ss.com: `scraping/ss/cars.go`).
   Car alerts read the ad page if no filter did already (one request; a failed read is tolerated).
+- **Facts from the ad text** (`internal/deals/adtext`): `deals.CarOf` reads the stored description (`attrs["text"]`, Latvian or
+  Russian) each time a car is rated, so ads read long ago get new rules at the next re-rate, without a request. Seller
+  (a guess: dealer, private, unknown), driven wheels, mileage, `flags` (rust, defects, no_inspection) and `pluses`
+  (chain_done, belt_done, one_owner, service_history). Plain rules over whole words: `tokens.go` is the vocabulary (a word
+  has classes, `*` = any ending), the rest looks at classes only. Not said is unknown, never "no". The text's mileage is used
+  when the field is empty (`mileage_from_text`); when they differ by over 5% neither is believed (`mileage_in_text`): the
+  verdict names both and the score takes only what both would earn. Line breaks are gone from the stored text, so a
+  capital letter is the only hint of one.
 - **Model reliability** (`deals/failrate.go`): how often the model fails inspection at the first attempt (±1 year, same
   fuel) vs all cars of known models that age (log odds ratio), from CSDD's open data (data.gov.lv, CC0; per model, no VIN). Refresh yearly with
   `go run ./cmd/admin csdd-inspections` (streams ~700 MB, writes `deals/codebook/inspections.json`).

@@ -18,6 +18,47 @@ func TestMain(m *testing.M) {
 
 func near(a, b float64) bool { return math.Abs(a-b) < 0.01 }
 
+// Two mileages: neither is believed. The score takes only what both earn,
+// and the verdict names both.
+func TestRateMileageTwo(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		field, text float64
+		as          float64 // the mileage it earns as much as; 0 = nothing
+	}{
+		{"both high", 400000, 270000, 270000},
+		{"one low", 90000, 290000, 0},
+		{"both low", 60000, 90000, 0},
+	} {
+		want := 0.0
+		if tt.as > 0 {
+			m, _ := RateMileage(Car{Year: 2016, MileageKm: tt.as})
+			want = m.X
+		}
+		m, ok := RateMileage(Car{Year: 2016, MileageKm: tt.field, MileageInText: tt.text})
+		if !ok || m.X != want || m.Km != tt.field {
+			t.Errorf("%s: %+v, want x %v", tt.name, m, want)
+		}
+	}
+	r := Rate(Car{Make: "Audi", Model: "A6", Year: 2011, MileageKm: 337000, MileageInText: 370000}, nil)
+	for l, want := range map[Lang][3]string{
+		En: {"Mileage unclear", "337k km, its text 370k km", "two mileages"},
+		Lv: {"Neskaidrs nobraukums", "337 tūkst. km, tekstā — 370 tūkst. km", "divi dažādi nobraukumi"},
+	} {
+		ln := LinesIn(r, l)[0]
+		if ln.Key != "mileage" || ln.Tone != ToneWarn || ln.Label != want[0] || !strings.Contains(ln.Text, want[1]) {
+			t.Errorf("%s: %+v", l, ln)
+		}
+		if why := r.ComponentsIn(l)[0].Why; !strings.Contains(why, want[2]) {
+			t.Errorf("%s: why = %q", l, why)
+		}
+	}
+	m, _ := RateMileage(Car{Year: 2016, MileageKm: 180000, MileageFromText: true})
+	if !strings.HasSuffix(m.Text(), "Read from the ad's text.") || !strings.HasSuffix(m.TextIn(Lv), "Nolasīts no sludinājuma teksta.") {
+		t.Errorf("from the text: %q, %q", m.Text(), m.TextIn(Lv))
+	}
+}
+
 func TestRateMileage(t *testing.T) {
 	tests := []struct {
 		name  string

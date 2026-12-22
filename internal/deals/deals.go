@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/A1nar-S/advertisiment-monitoring/internal/deals/adtext"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/platform/textutil"
 )
@@ -34,7 +35,16 @@ type Car struct {
 	Year            int
 	EngineL         float64 // 0 = unknown
 	MileageKm       float64 // 0 = unknown
+	// MileageFromText: the ad's field is empty, its description gave it.
+	// MileageInText is the description's figure when it is another than the
+	// field's (adtext.SameKm), 0 otherwise; which is right is not known.
+	MileageFromText bool
+	MileageInText   float64
 	Price           float64 // 0 = no price
+	Drive           adtext.Drive
+	// Text is what else the description says (ss.com: only the ad page has
+	// it in full).
+	Text adtext.Facts
 	// Equipment are feature names (see features); none = unknown or not
 	// ticked (ss.com: only the ad page has it).
 	Equipment []string
@@ -97,8 +107,35 @@ func Knows(key, term string) bool {
 	return false
 }
 
+// TextAttr is the attr a listing's full description is kept in.
+const TextAttr = "text"
+
+// fourByFour is the equipment (see features) that says all wheels are
+// driven.
+const fourByFour = "4x4"
+
+// readText adds what c's description says to what its fields do.
+func (c *Car) readText(text string) {
+	c.Text = adtext.Read(text)
+	c.Drive = c.Text.Drive
+	if slices.Contains(c.Equipment, fourByFour) {
+		c.Drive = adtext.AWD
+		if c.Text.Drive == adtext.FWD {
+			c.Drive = adtext.DriveUnknown // the ad says both
+		}
+	}
+	switch km := c.Text.MileageKm; {
+	case km == 0:
+	case c.MileageKm <= 0:
+		c.MileageKm, c.MileageFromText = km, true
+	case !adtext.SameKm(c.MileageKm, km):
+		c.MileageInText = km
+	}
+}
+
 // CarOf reads a car from a listing's attrs, translating its fuel, gearbox and
-// equipment through terms. ok is false without a make, a model and a year.
+// equipment through terms, and what its description says (adtext). ok is
+// false without a make, a model and a year.
 func CarOf(l events.ListingDiscovered, terms Terms) (Car, bool) {
 	var c Car
 	c.Make, _ = l.Str("make")
@@ -125,6 +162,8 @@ func CarOf(l events.ListingDiscovered, terms Terms) (Car, bool) {
 	if l.PriceValue != nil {
 		c.Price = *l.PriceValue
 	}
+	text, _ := l.Str(TextAttr)
+	c.readText(text)
 	return c, true
 }
 

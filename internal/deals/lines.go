@@ -17,7 +17,7 @@ const (
 	ToneMixed   Tone = "mixed" // it depends
 	ToneBad     Tone = "bad"
 	ToneAwful   Tone = "awful"
-	ToneWarn    Tone = "warn" // too cheap to trust
+	ToneWarn    Tone = "warn" // too cheap to trust, or an ad that contradicts itself
 )
 
 // The tones of the labels, in the order of their phrases.
@@ -90,7 +90,7 @@ func LinesIn(r Ratings, l Lang) []Line {
 		out = append(out, split("price", verdictTones[r.Price.Verdict], r.Price.TextIn(l)))
 	}
 	if r.Mileage != nil {
-		out = append(out, split("mileage", mileageTones[r.Mileage.level()], r.Mileage.TextIn(l)))
+		out = append(out, split("mileage", r.Mileage.tone(), r.Mileage.TextIn(l)))
 	}
 	if r.Inspection != nil {
 		out = append(out, split("inspection", r.Inspection.tone(), r.Inspection.TextIn(l)))

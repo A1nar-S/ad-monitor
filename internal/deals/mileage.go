@@ -29,6 +29,8 @@ type MileageRating struct {
 	Expected float64 // usual km at that age
 	Ratio    float64 // Km / Expected
 	X        float64
+	FromText bool    // read from the description, the ad's field is empty
+	InText   float64 // the description's figure when it is not Km; 0 otherwise
 }
 
 // RateMileage judges c's mileage against its age:
@@ -43,8 +45,25 @@ type MileageRating struct {
 //
 // So 150 000 km on a 3-year-old car costs the most there is, while 400 000
 // km on a 20-year-old one costs only a little: wear in a few years says
-// hard use, over twenty it is ordinary. ok is false without a mileage.
+// hard use, over twenty it is ordinary. An ad that gives two mileages gets
+// no more than both of them earn: nothing when either is usual or low, the
+// milder penalty when both are high. ok is false without a mileage.
 func RateMileage(c Car) (MileageRating, bool) {
+	m, ok := rateKm(c)
+	if !ok {
+		return m, false
+	}
+	m.FromText, m.InText = c.MileageFromText, c.MileageInText
+	if c.MileageInText > 0 {
+		c.MileageKm = c.MileageInText
+		if other, ok := rateKm(c); ok {
+			m.X = min(max(m.X, other.X), 0)
+		}
+	}
+	return m, true
+}
+
+func rateKm(c Car) (MileageRating, bool) {
 	if c.MileageKm <= 0 || c.Year <= 0 {
 		return MileageRating{}, false
 	}
@@ -86,7 +105,19 @@ func (m MileageRating) level() int {
 	return 3
 }
 
-func (m MileageRating) label(l Lang) string { return l.ph().mileage[m.level()] }
+func (m MileageRating) label(l Lang) string {
+	if m.InText > 0 {
+		return l.ph().mileageUnclear
+	}
+	return l.ph().mileage[m.level()]
+}
+
+func (m MileageRating) tone() Tone {
+	if m.InText > 0 {
+		return ToneWarn
+	}
+	return mileageTones[m.level()]
+}
 
 // Text is the mileage line of an alert, e.g. "High mileage: 210k km at
 // 6 years, 1.9× the usual 108k km for its age."
@@ -95,5 +126,12 @@ func (m MileageRating) Text() string { return m.TextIn(En) }
 // TextIn is the mileage line in l.
 func (m MileageRating) TextIn(l Lang) string {
 	p := l.ph()
-	return fmt.Sprintf(p.mileageLine, m.label(l), l.km(m.Km), p.years(int(math.Round(m.Age))), l.decimal(m.Ratio), l.km(m.Expected))
+	if m.InText > 0 {
+		return fmt.Sprintf(p.mileageTwo, m.label(l), l.km(m.Km), l.km(m.InText))
+	}
+	s := fmt.Sprintf(p.mileageLine, m.label(l), l.km(m.Km), p.years(int(math.Round(m.Age))), l.decimal(m.Ratio), l.km(m.Expected))
+	if m.FromText {
+		s += p.mileageFromText
+	}
+	return s
 }

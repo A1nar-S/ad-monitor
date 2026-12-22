@@ -9,7 +9,8 @@ import (
 // −1 to +1 (unknown = 0) and S = Σ weight × x.
 //
 //	price       3    clamp(z, −1, 1): a tolerance below similar ads is +1 (deals.go)
-//	mileage     2    RateMileage: against what is usual for its age
+//	mileage     2    RateMileage: against what is usual for its age; an ad
+//	                 with two mileages earns no more than both would
 //	inspection  2    RateInspection: none −1, runs out within 3 months −0.25, valid 0
 //	engine      2    good +1, ok 0, depends −0.25, risky −1 × wear
 //	gearbox     1.5  as the engine, without wear
@@ -71,6 +72,8 @@ func (r Ratings) ComponentsIn(l Lang) []Component {
 	if m := r.Mileage; m != nil {
 		why := ""
 		switch {
+		case m.InText > 0:
+			why = ph.whyTwoKm
 		case m.X >= 0.4:
 			why = ph.whyLowKm
 		case m.X <= -0.7:

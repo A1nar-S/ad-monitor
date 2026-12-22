@@ -40,8 +40,11 @@ type phrases struct {
 	priceYearOnly   string
 
 	// Mileage: label, km, age, ratio, expected km.
-	mileageLine string
-	years       func(n int) string // "6 years"
+	mileageLine     string
+	mileageFromText string             // after it
+	mileageUnclear  string             // the label of an ad with two mileages
+	mileageTwo      string             // label, the field's km, the text's km
+	years           func(n int) string // "6 years"
 
 	inspectionGone   string // "%s" ran-out month
 	inspectionNone   string
@@ -73,6 +76,7 @@ type phrases struct {
 	whyLowKm          string
 	whyVeryHighKm     string
 	whyHighKm         string
+	whyTwoKm          string
 	whyNoInspection   string
 	whyInspectionSoon string
 	whyDurable        [2]string // engine, gearbox: name
@@ -109,8 +113,11 @@ var enPhrases = &phrases{
 	priceSuspicious: ". Check for damage, a scam or a price typo.",
 	priceYearOnly:   ". Mileage unknown, so compared on year only.",
 
-	mileageLine: "%s: %s at %s, %s× the usual %s for its age.",
-	years:       func(n int) string { return strconv.Itoa(n) + " " + enPlural(n, "year", "years") },
+	mileageLine:     "%s: %s at %s, %s× the usual %s for its age.",
+	mileageFromText: " Read from the ad's text.",
+	mileageUnclear:  "Mileage unclear",
+	mileageTwo:      "%s: the ad's field says %s, its text %s. Ask the seller which is right, and check the car's history.",
+	years:           func(n int) string { return strconv.Itoa(n) + " " + enPlural(n, "year", "years") },
 
 	inspectionGone:  "Ran out in %s: it may not be driven until it passes again, which may need repairs.",
 	inspectionNone:  "No valid technical inspection: it may not be driven until it passes, which may need repairs.",
@@ -146,6 +153,7 @@ var enPhrases = &phrases{
 	whyLowKm:          "low mileage for its age",
 	whyVeryHighKm:     "very high mileage for its age",
 	whyHighKm:         "high mileage for its age",
+	whyTwoKm:          "the ad gives two mileages",
 	whyNoInspection:   "no valid technical inspection",
 	whyInspectionSoon: "technical inspection runs out soon",
 	whyDurable:        [...]string{"durable engine (%s)", "durable gearbox (%s)"},
@@ -184,8 +192,11 @@ var lvPhrases = &phrases{
 	priceSuspicious: ". Pārbaudiet, vai nav bojājumu, krāpšanas vai kļūdas cenā.",
 	priceYearOnly:   ". Nobraukums nav zināms, tāpēc salīdzināts tikai pēc gada.",
 
-	mileageLine: "%s: %s %s vecumā, %s× no šim vecumam parastajiem %s.",
-	years:       func(n int) string { return strconv.Itoa(n) + " " + lvPlural(n, "gada", "gadu") },
+	mileageLine:     "%s: %s %s vecumā, %s× no šim vecumam parastajiem %s.",
+	mileageFromText: " Nolasīts no sludinājuma teksta.",
+	mileageUnclear:  "Neskaidrs nobraukums",
+	mileageTwo:      "%s: sludinājuma laukā norādīti %s, tekstā — %s. Pajautājiet pārdevējam, kurš ir pareizs, un pārbaudiet auto vēsturi.",
+	years:           func(n int) string { return strconv.Itoa(n) + " " + lvPlural(n, "gada", "gadu") },
 
 	inspectionGone:  "Beidzās %s: ar to nedrīkst braukt, kamēr tā nav izieta no jauna, un tam var būt vajadzīgs remonts.",
 	inspectionNone:  "Nav derīgas tehniskās apskates: ar to nedrīkst braukt, kamēr tā nav izieta, un tam var būt vajadzīgs remonts.",
@@ -221,6 +232,7 @@ var lvPhrases = &phrases{
 	whyLowKm:          "mazs nobraukums savam vecumam",
 	whyVeryHighKm:     "ļoti liels nobraukums savam vecumam",
 	whyHighKm:         "liels nobraukums savam vecumam",
+	whyTwoKm:          "sludinājumā ir divi dažādi nobraukumi",
 	whyNoInspection:   "nav derīgas tehniskās apskates",
 	whyInspectionSoon: "tehniskā apskate drīz beigsies",
 	whyDurable:        [...]string{"izturīgs dzinējs (%s)", "izturīga ātrumkārba (%s)"},

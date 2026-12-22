@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/A1nar-S/advertisiment-monitoring/internal/deals/adtext"
 	"github.com/A1nar-S/advertisiment-monitoring/internal/events"
 )
 
@@ -26,7 +27,8 @@ func TestCarOf(t *testing.T) {
 	}}
 	c, ok := CarOf(l, english)
 	want := Car{Make: "BMW", Model: "520", Fuel: Diesel, Gearbox: Automatic, Year: 2016, EngineL: 2.0, MileageKm: 189000, Price: 8900,
-		Equipment: []string{"cruise control", "xenon lights"}}
+		Equipment: []string{"cruise control", "xenon lights"},
+		Drive:     adtext.DriveUnknown, Text: adtext.Facts{Seller: adtext.SellerUnknown, Drive: adtext.DriveUnknown}}
 	if !ok || !reflect.DeepEqual(c, want) {
 		t.Fatalf("CarOf = %+v %v, want %+v", c, ok, want)
 	}
@@ -40,6 +42,37 @@ func TestCarOf(t *testing.T) {
 		delete(l.Attrs, drop)
 		if _, ok := CarOf(l, english); ok {
 			t.Errorf("without %s: got a car", drop)
+		}
+	}
+}
+
+// What the description says is added to the fields, never put over them.
+func TestCarOfText(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		field     float64
+		text      string
+		equipment []any
+		km        float64
+		fromText  bool
+		inText    float64
+		drive     adtext.Drive
+	}{
+		{"no mileage in the field", 0, "Nobraukums 147000 km", nil, 147000, true, 0, adtext.DriveUnknown},
+		{"the same in both", 337000, "Nobraukums 337 tūkst. km", nil, 337000, false, 0, adtext.DriveUnknown},
+		{"two mileages", 337000, "quattro, nobraukums 370 000 km", nil, 337000, false, 370000, adtext.AWD},
+		{"a service interval", 0, "eļļa mainīta pirms 1000km", nil, 0, false, 0, adtext.DriveUnknown},
+		{"4x4 ticked", 0, "", []any{"4x4"}, 0, false, 0, adtext.AWD},
+		{"4x4 ticked, the text denies it", 0, "nav quattro", []any{"4x4"}, 0, false, 0, adtext.DriveUnknown},
+		{"front-wheel drive", 0, "priekšpiedziņa", nil, 0, false, 0, adtext.FWD},
+	} {
+		a := map[string]any{"make": "Audi", "model": "A6", "year": 2011.0, TextAttr: tt.text, "equipment": tt.equipment}
+		if tt.field > 0 {
+			a["mileage_km"] = tt.field
+		}
+		c, ok := CarOf(events.ListingDiscovered{Attrs: a}, english)
+		if !ok || c.MileageKm != tt.km || c.MileageFromText != tt.fromText || c.MileageInText != tt.inText || c.Drive != tt.drive {
+			t.Errorf("%s: %+v", tt.name, c)
 		}
 	}
 }

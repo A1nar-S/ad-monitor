@@ -3,6 +3,7 @@ package cars
 import (
 	"cmp"
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -177,8 +178,41 @@ func TestRater(t *testing.T) {
 	}
 }
 
-// Every attr a rated car carries is one of the Spec's fields, so it can be
-// filtered on and shown.
+// What the description says is in the attrs, read again each time the car is
+// rated.
+func TestAttrsFromText(t *testing.T) {
+	attrs := func(text string) map[string]any {
+		it := detailed(bmw("a", 7000))
+		it.Listing.Attrs[deals.TextAttr] = text
+		_, a := Category{}.Brief(site{}, it.Listing)
+		return a
+	}
+	a := attrs("Pārdodu savu auto, xDrive. Nobraukums 230 000 km. Rūsa uz arkām, bez TA. Ķēde mainīta, viens īpašnieks.")
+	for k, want := range map[string]any{
+		"seller": "private", "drive": "awd", "mileage_km": 180000.0, "mileage_in_text": 230000.0, "mileage_from_text": nil,
+		"flags": []string{"rust", "no_inspection"}, "pluses": []string{"chain_done", "one_owner"},
+	} {
+		if !reflect.DeepEqual(a[k], want) {
+			t.Errorf("%s = %v, want %v", k, a[k], want)
+		}
+	}
+	// Nothing said is unknown, never "no".
+	a = attrs("")
+	if a["seller"] != "unknown" || a["drive"] != "unknown" {
+		t.Errorf("seller %v, drive %v, want unknown", a["seller"], a["drive"])
+	}
+	for _, k := range []string{"flags", "pluses", "mileage_in_text", "mileage_from_text"} {
+		if v, ok := a[k]; ok {
+			t.Errorf("%s = %v without a text", k, v)
+		}
+	}
+}
+
+// facts are attrs that are shown with a car, but are no filter.
+var facts = []string{"mileage_from_text", "mileage_in_text", "seller", "drive", "flags", "pluses"}
+
+// Every other attr a rated car carries is one of the Spec's fields, so it can
+// be filtered on and shown.
 func TestAttrsMatchSpec(t *testing.T) {
 	spec := Category{}.Spec()
 	items := []gems.Item{detailed(bmw("a", 7000))}
@@ -188,7 +222,7 @@ func TestAttrsMatchSpec(t *testing.T) {
 	r, _ := Category{}.Rater(site{}, items)
 	for _, x := range rateAll(r, items) {
 		for k := range x.Attrs {
-			if !slices.ContainsFunc(spec.Fields, func(f gems.Field) bool { return f.Key == k }) {
+			if !slices.Contains(facts, k) && !slices.ContainsFunc(spec.Fields, func(f gems.Field) bool { return f.Key == k }) {
 				t.Errorf("attr %q is not in the spec", k)
 			}
 		}

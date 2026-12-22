@@ -85,9 +85,6 @@ func (Category) Rater(src sources.Source, items []gems.Item) (gems.Rater, bool) 
 	return r, true
 }
 
-// textAttr is the attr an ad page's full description is kept in.
-const textAttr = "text"
-
 // peerYears: similar cars are within this many model years.
 const peerYears = 2
 
@@ -158,7 +155,7 @@ func (r *rater) Rate(i int) (gems.Rated, bool) {
 		Heading: heading(c.car), Overall: overall, Fields: deals.FieldsOf(ratings),
 		Candidate: deals.Candidate(ratings), Attrs: attrsOf(c.car, c.item.Listing, ratings),
 	}
-	text, _ := c.item.Listing.Str(textAttr)
+	text, _ := c.item.Listing.Str(deals.TextAttr)
 	x.Text = strings.Join([]string{x.Heading, c.item.Listing.Title, text}, " ")
 	for _, p := range ratings.Components() {
 		x.Components = append(x.Components, gems.Component{
@@ -203,7 +200,9 @@ func linesOf(r deals.Ratings, l deals.Lang) []gems.Line {
 	return out
 }
 
-// attrsOf are the Spec's values for a car; unknown ones are left out.
+// attrsOf are the Spec's values for a car, and what its description says;
+// unknown ones are left out, but for seller and drive, whose "unknown" people
+// can ask for.
 func attrsOf(c deals.Car, l events.ListingDiscovered, r deals.Ratings) map[string]any {
 	a := map[string]any{"make": c.Make, "model": c.Model, "year": float64(c.Year)}
 	num := func(k string, v float64) {
@@ -217,6 +216,10 @@ func attrsOf(c deals.Car, l events.ListingDiscovered, r deals.Ratings) map[strin
 		}
 	}
 	num("mileage_km", c.MileageKm)
+	if c.MileageFromText {
+		a["mileage_from_text"] = true
+	}
+	num("mileage_in_text", c.MileageInText) // conflicts with mileage_km
 	num("engine_l", c.EngineL)
 	str("fuel", string(c.Fuel))
 	str("gearbox", string(c.Gearbox))
@@ -227,5 +230,13 @@ func attrsOf(c deals.Car, l events.ListingDiscovered, r deals.Ratings) map[strin
 	}
 	region, _ := l.Str("region")
 	str("region", region)
+	str("seller", string(c.Text.Seller))
+	str("drive", string(c.Drive))
+	if fs := c.Text.Flags; len(fs) > 0 {
+		a["flags"] = fs
+	}
+	if ps := c.Text.Pluses; len(ps) > 0 {
+		a["pluses"] = ps
+	}
 	return a
 }
