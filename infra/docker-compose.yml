@@ -82,7 +82,7 @@ services:
         done
 
   postgres:
-    image: postgres:15
+    image: postgres:18
     container_name: postgres
     restart: unless-stopped
     ports:
@@ -231,7 +231,7 @@ services:
   # pg_up shows 0. (No ${VAR:?} in the file: it would break every compose command.)
   # The password goes in by \getenv, not argv, and statement logging is off for it.
   pg-monitor-init:
-    image: postgres:15
+    image: postgres:18
     profiles: [app]
     restart: "no"
     depends_on:
