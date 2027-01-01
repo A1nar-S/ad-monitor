@@ -1,5 +1,5 @@
 // Package adtext reads facts from what a seller wrote about a car, in
-// Latvian or Russian: who sells it, its mileage, defects, work done, driven
+// Latvian or Russian: who sells it, its mileage, power, defects, work done, driven
 // wheels. They are plain rules over whole words (tokens.go holds the
 // vocabulary), so they are cheap enough to run each time ads are rated.
 //
@@ -58,14 +58,16 @@ type Facts struct {
 	Seller    Seller
 	Drive     Drive
 	MileageKm float64 // 0 = not said, or said twice differently
+	Power     Power
 	Flags     []string
 	Pluses    []string
+	words     []token // see Says
 }
 
 // Read reads text; an empty one leaves everything unknown.
 func Read(text string) Facts {
 	ts := tokenize(text)
-	return Facts{Seller: seller(ts), Drive: drive(ts), MileageKm: mileage(ts), Flags: flags(ts), Pluses: pluses(ts)}
+	return Facts{Seller: seller(ts), Drive: drive(ts), MileageKm: mileage(ts), Power: power(ts), Flags: flags(ts), Pluses: pluses(ts), words: ts}
 }
 
 // SameKm reports whether two mileages may be one: within 5%, or within the

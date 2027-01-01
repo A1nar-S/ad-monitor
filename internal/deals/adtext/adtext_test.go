@@ -1,6 +1,7 @@
 package adtext
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -87,6 +88,58 @@ func TestMileage(t *testing.T) {
 	} {
 		if got := Read(text).MileageKm; got != want {
 			t.Errorf("%q: %v km, want %v", text, got, want)
+		}
+	}
+}
+
+func TestPower(t *testing.T) {
+	for text, want := range map[string]Power{
+		"Audi A4 1.8 Tfsi, 125kw, manuāla":              {KW: []float64{125}},
+		"1.8 benzīns 88kw/120zs":                        {KW: []float64{88}},
+		"Audi A4 Allroad Quattro 155 kW / 211 ZS Auto":  {KW: []float64{155}},
+		"118 kw kw-160 zs, Mehānika":                    {KW: []float64{118}},
+		"Tiptronic 165 kW / 221 ZS Automāts":            {KW: []float64{165}}, // English horsepower
+		"1.8TFSI, quattro, 170zs. - mehāniskā":          {KW: []float64{125, 127}},
+		"бензин, 180 л. с. ) Пробег: 170000":            {KW: []float64{132, 134}},
+		"2.4d (120квт, 163лс), автомат":                 {KW: []float64{120}},
+		"2.2D Awd(4x4) 145kw(200z. s). 100% orģ.":       {KW: []float64{145}},
+		"Audi A4, S-Line, 163Kw/211Zs":                  {KW: []float64{163, 155, 157}, Disputed: true},
+		"2.0 Tfsi 132Kw/179Hp + stage 1 230 hp":         {KW: []float64{132, 132, 133, 169, 172}, Disputed: true},
+		"Webasto 5 kW, baterija 64 kWh":                 {},
+		"Pilna bāka 50 л. Salons tīrs":                  {},
+		"Nobraukums 210000 km, 2012. gads, 18 zs diski": {},
+		"Jauda 125, kw nezinu":                          {},
+		"":                                              {},
+	} {
+		got := Read(text).Power
+		same := slices.EqualFunc(got.KW, want.KW, func(a, b float64) bool { return math.Round(a) == b })
+		if !same || got.Disputed != want.Disputed {
+			t.Errorf("%q: %+v, want %+v", text, got, want)
+		}
+	}
+}
+
+func TestSays(t *testing.T) {
+	for _, tt := range []struct {
+		text, phrase string
+		want         bool
+	}{
+		{"Pārdodu Golf R, 199 kW", "golf r", true},
+		{"Golf 6 R-Line", "golf 6 r", false},
+		{"Golf R line pakete", "golf r", false},
+		{"Scirocco R18 diski", "scirocco r", false},
+		{"Motors CDNC.", "cdnc", true},
+		{"Adaptīvā kruīzkontrole", "adaptiva kruiz*", true},
+		{"kruīzkontrole", "adaptiva kruiz*", false},
+		{"", "golf r", false},
+		{"Nav adaptīvā kruīza", "adaptiva kruiz*", false},
+		{"Adaptīvā kruīza nav", "adaptiva kruiz*", false},
+		{"Maiņa pret Golf R", "golf r", false},
+		{"Nav rūsas. Golf R", "golf r", true},
+		{"Golf. R17 diski", "golf r", false},
+	} {
+		if got := Read(tt.text).Says(tt.phrase); got != tt.want {
+			t.Errorf("%q says %q: %v", tt.text, tt.phrase, got)
 		}
 	}
 }

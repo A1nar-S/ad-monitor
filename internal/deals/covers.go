@@ -101,6 +101,11 @@ func CodebookCars() ([]Cars, error) {
 	}
 	for _, s := range slices.Concat(cb.Engines, cb.Gearboxes) {
 		out = append(out, s.Cars)
+		for _, v := range s.Versions {
+			for _, f := range v.In {
+				out = append(out, Cars{Makes: s.Makes, Models: f.Models})
+			}
+		}
 	}
 	for _, c := range eq.Cars {
 		out = append(out, c.Cars)

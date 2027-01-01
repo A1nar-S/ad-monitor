@@ -265,6 +265,208 @@ func TestRateEngine(t *testing.T) {
 	}
 }
 
+// Engines sold side by side: the model, year and power tell which one it is,
+// and where they do not, both are named.
+func TestEngineVersion(t *testing.T) {
+	const (
+		ea888  = "1.8/2.0 TSI, TFSI or FSI"
+		gen2   = "EA888 gen 1–2"
+		gen3   = "EA888 gen 3"
+		likely = ", most likely"
+	)
+	for _, tt := range []struct {
+		make, model string
+		fuel        Fuel
+		litres      float64
+		year        int
+		kw          float64 // 0 = the ad does not say
+		want        string  // Note.Name
+		left        string  // the versions it may still be
+	}{
+		{"Audi", "A4", Petrol, 1.8, 2010, 125, gen2, ""},
+		{"Audi", "A4", Petrol, 1.8, 2012, 0, ea888, gen3 + ", " + gen2},
+		{"Audi", "A4", Petrol, 1.8, 2012, 118, gen2, ""},
+		{"Audi", "A4", Petrol, 1.8, 2012, 125, gen3, ""},
+		{"Audi", "A4", Petrol, 1.8, 2014, 88, gen2, ""}, // CDHA, to the end of 2015
+		{"Audi", "A4 Allroad", Petrol, 2.0, 2013, 155, gen2, ""},
+		{"Audi", "A4", Petrol, 2.0, 2013, 165, gen3, ""},
+		{"Audi", "A4", Petrol, 2.0, 2013, 132, gen2, ""},                // CDNB
+		{"Audi", "A4", Petrol, 1.8, 2011, 0, gen2 + likely, ""},         // the gen 3 came in November
+		{"Audi", "A5", Petrol, 1.8, 2011, 0, ea888, gen3 + ", " + gen2}, // and in August here
+		{"Audi", "Q5", Petrol, 2.0, 2012, 132, gen2 + likely, ""},       // CDNB to September, CNCB from November
+		{"Audi", "Q5", Petrol, 2.0, 2013, 132, gen3 + likely, ""},
+		{"Audi", "Q3", Petrol, 2.0, 2015, 0, ea888, gen3 + ", " + gen2},
+		{"Volkswagen", "Jetta", Petrol, 2.0, 2014, 155, gen3, ""},
+		{"Audi", "A5", Petrol, 1.8, 2015, 0, gen3, ""},
+		{"Audi", "A6", Petrol, 2.0, 2014, 132, gen2, ""},
+		{"Audi", "A6", Petrol, 2.0, 2015, 185, gen3, ""},
+		{"Audi", "Q3", Petrol, 2.0, 2013, 0, gen2, ""},
+		{"Audi", "S3", Petrol, 2.0, 2011, 0, "2.0 TFSI (EA113, belt-driven)", ""},
+		{"Audi", "S3", Petrol, 2.0, 2015, 0, gen3, ""},
+		{"Skoda", "Superb", Petrol, 1.8, 2013, 0, gen2, ""},
+		{"Skoda", "Superb", Petrol, 1.8, 2015, 118, gen2, ""},
+		{"Skoda", "Octavia", Petrol, 1.8, 2013, 132, gen3, ""},
+		{"Volkswagen", "Golf 6", Petrol, 2.0, 2014, 155, gen2, ""},
+		{"Volkswagen", "Golf 7", Petrol, 2.0, 2014, 0, gen3, ""},
+		{"Volkswagen", "Passat (B7)", Petrol, 2.0, 2013, 155, gen2, ""},
+		{"Volkswagen", "Passat (B8)", Petrol, 1.8, 2015, 0, gen3, ""},
+		{"Volkswagen", "Golf 7", Petrol, 2.0, 2018, 0, "1.8/2.0 TSI (EA888 gen 3)", ""},
+
+		{"Volkswagen", "Tiguan", Diesel, 2.0, 2008, 0, "2.0 TDI common-rail", ""},
+		{"Volkswagen", "Golf 5", Diesel, 2.0, 2008, 0, "2.0 TDI pump-injector (PD)", "BKP, BLB, BRE, BMN, BMR, BRD, BKD, AZV, BMM"},
+		{"Volkswagen", "Golf 5", Diesel, 2.0, 2009, 0, "2.0 TDI pump-injector (PD) or common-rail", "BMM, BKD, AZV"},
+		{"Skoda", "Octavia", Diesel, 2.0, 2010, 81, "common-rail", ""},
+		{"Skoda", "Octavia", Diesel, 2.0, 2011, 0, "2.0 TDI common-rail", ""},
+		{"Volkswagen", "Golf 6", Petrol, 1.4, 2011, 59, "plain 1.4", ""},
+		{"Volkswagen", "Scirocco", Petrol, 1.4, 2010, 0, "1.4 TSI", ""}, // never the plain one
+		{"Ford", "Focus", Petrol, 1.6, 2012, 110, "1.6 EcoBoost", ""},
+
+		{"BMW", "320", Diesel, 2.0, 2007, 0, "2.0d M47 or N47", "M47, N47"},
+		{"BMW", "320", Diesel, 2.0, 2007, 120, "M47", ""},
+		{"BMW", "320", Diesel, 2.0, 2007, 130, "N47", ""},
+		{"BMW", "320", Diesel, 2.0, 2014, 0, "N47", ""},
+		{"BMW", "320", Diesel, 2.0, 2015, 140, "B47", ""},
+		{"BMW", "520", Diesel, 2.0, 2014, 135, "N47", ""},
+		{"BMW", "520", Diesel, 2.0, 2014, 120, "2.0d N47 or B47", "B47, N47"},
+		{"BMW", "520", Petrol, 2.0, 2012, 0, "N20", ""},
+		{"BMW", "320", Petrol, 2.0, 2012, 0, "2.0 N43/N46, N20 or B48", "N43/N46, N20"},
+		{"BMW", "320", Petrol, 2.0, 2012, 125, "N43/N46", ""},
+		{"BMW", "330", Petrol, 2.0, 2016, 185, "B48", ""},
+		{"BMW", "530", Petrol, 3.0, 2008, 200, "3.0 N52/N53/N54", "N52, N53"},
+		{"Mini", "Cooper S", Petrol, 2.0, 2015, 0, "2.0 B48 turbo", ""},
+	} {
+		c := Car{Make: tt.make, Model: tt.model, Fuel: tt.fuel, EngineL: tt.litres, Year: tt.year}
+		if tt.kw > 0 {
+			c.Text.Power.KW = []float64{tt.kw}
+		}
+		n, _ := RateEngine(c)
+		var left []string
+		for _, v := range n.Versions {
+			left = append(left, v.Name)
+		}
+		if n.Name != tt.want || strings.Join(left, ", ") != tt.left {
+			t.Errorf("%s %s %v of %d, %v kW: %q %v, want %q [%s]", tt.make, tt.model, tt.litres, tt.year, tt.kw, n.Name, left, tt.want, tt.left)
+		}
+	}
+}
+
+// The ad's text, its month of registration and its equipment tell engines
+// apart that the model, year and power do not.
+func TestEngineEvidence(t *testing.T) {
+	const (
+		ea888  = "1.8/2.0 TSI, TFSI or FSI"
+		gen2   = "EA888 gen 1–2"
+		gen3   = "EA888 gen 3"
+		ea113  = "2.0 TFSI (EA113)"
+		likely = ", most likely"
+	)
+	for _, tt := range []struct {
+		model  string
+		litres float64
+		year   int
+		month  time.Month // of registration; 0 = the ad does not say
+		text   string
+		equip  string
+		want   string
+	}{
+		{"A4", 1.8, 2012, 0, "", "", ea888},
+		{"A4", 1.8, 2012, 0, "1.8 TFSI quattro", "", ea888}, // CDHB to March, CJEB
+		{"A4", 1.8, 2014, 0, "1.8 TFSI quattro", "", gen3},  // the 88 kW one drives the front wheels
+		{"A4", 1.8, 2012, time.October, "", "", ea888},
+		{"A4", 1.8, 2012, 0, "Motors CJEB", "", gen3},
+		{"A4", 2.0, 2013, 0, "CDNC, 165 kW", "", gen2}, // tuned: the code tells
+		{"Golf 6", 2.0, 2012, 0, "GTI, maiņa pret Golf R", "", gen2 + likely},
+		{"Tiguan", 2.0, 2016, 0, "132 kW, nav adaptīvā kruīza", "", ea888},
+		{"Beetle", 2.0, 2008, 0, "", "", "1.8 T or 2.0 8V"},
+		{"A4", 2.0, 2013, 0, "163Kw/211Zs", "", gen2}, // 211 hp is 155 kW; no 163 kW was made
+		{"A4", 2.0, 2013, 0, "165 kW / 221 zs", "", gen3},
+		{"A4", 2.0, 2013, 0, "162 kW, no ASV", "", gen2}, // CAED, made for America
+		{"Q5", 2.0, 2011, 0, "205 zs", "", gen2},         // no such power: go by the year
+		{"Q5", 2.0, 2012, time.March, "", "", gen2},
+		{"Q5", 2.0, 2014, 0, "155 kW", "", gen2}, // the hybrid's
+		{"Q5", 2.0, 2014, 0, "", "", gen3},
+		{"A4", 1.8, 2008, 0, "118 kW", "", gen2},
+		{"A4", 1.8, 2008, 0, "163 zs", "", "1.8 T or 2.0 8V"}, // 120 kW
+		{"Golf 6", 2.0, 2010, 0, "", "", gen2 + likely},       // or an R,
+		{"Golf 6", 2.0, 2010, 0, "Golf R, 4motion", "", ea113},
+		{"Golf 6", 2.0, 2011, 0, "199 kW", "", ea113},
+		{"Golf 6", 2.0, 2011, 0, "GTI R-Line 155 kW", "", gen2},
+		{"Scirocco", 2.0, 2012, 0, "Scirocco R 265 zs", "", ea113},
+		{"Scirocco", 2.0, 2012, 0, "", "", gen2 + likely},
+		{"Golf 5", 2.0, 2007, 0, "", "", ea888},
+		{"Golf 5", 2.0, 2007, 0, "GTI 147 kW", "", ea113},
+		{"Golf 5", 2.0, 2007, 0, "110 kw", "", "2.0 FSI"},
+		{"Tiguan", 2.0, 2016, 0, "132 kW", "", ea888},
+		{"Tiguan", 2.0, 2016, time.February, "132 kW", "", gen2},
+		{"Tiguan", 2.0, 2016, time.September, "132 kW", "", gen3 + likely},
+		{"Tiguan", 2.0, 2016, 0, "132 kW", "adaptive cruise control", gen3}, // the old one had none
+		{"Tiguan", 2.0, 2012, 0, "132 kW", "adaptive cruise control", gen2}, // a mistake: the new one came in 2016
+		{"Tiguan", 2.0, 2016, 0, "132 kW, CarPlay", "", ea888},              // added later
+		{"Tiguan", 2.0, 2016, 0, "132 kW, Head-up display", "", gen3},
+	} {
+		c := Car{Make: "Volkswagen", Model: tt.model, Fuel: Petrol, EngineL: tt.litres, Year: tt.year, Text: adtext.Read(tt.text)}
+		if tt.model[0] == 'A' || tt.model[0] == 'Q' {
+			c.Make = "Audi"
+		}
+		c.Drive = c.Text.Drive
+		if tt.month != 0 {
+			c.Registered = time.Date(tt.year, tt.month, 1, 0, 0, 0, 0, time.UTC)
+		}
+		if tt.equip != "" {
+			c.Equipment = []string{tt.equip}
+		}
+		if n, _ := RateEngine(c); n.Name != tt.want {
+			t.Errorf("%s %v of %d-%d, %q %s: %q, want %q", tt.model, tt.litres, tt.year, tt.month, tt.text, tt.equip, n.Name, tt.want)
+		}
+	}
+}
+
+// An engine code is one engine: where entries repeat it, they must agree.
+func TestEngineCodes(t *testing.T) {
+	cb, err := loadCodebook()
+	if err != nil {
+		t.Fatal(err)
+	}
+	type engine struct {
+		rating Rating
+		kw     kwRange
+	}
+	seen := map[string]engine{}
+	for _, s := range cb.Engines {
+		for _, v := range s.Versions {
+			for _, f := range v.In {
+				for _, code := range f.Codes {
+					if len(f.KW) != 1 {
+						t.Errorf("%s: %d powers", code, len(f.KW))
+						continue
+					}
+					e := engine{v.Rating, f.KW[0]}
+					if was, ok := seen[code]; ok && was != e {
+						t.Errorf("%s is both %v and %v", code, was, e)
+					}
+					seen[code] = e
+				}
+			}
+		}
+	}
+	if len(seen) < 100 {
+		t.Errorf("only %d codes", len(seen))
+	}
+}
+
+// What stays open is listed with the powers and codes a car like it has.
+func TestVersionMarks(t *testing.T) {
+	n, _ := RateEngine(Car{Make: "Audi", Model: "A4", Fuel: Petrol, EngineL: 1.8, Year: 2013})
+	var marks []string
+	for _, v := range n.Versions {
+		marks = append(marks, v.Name+": "+v.Mark)
+	}
+	want := []string{"EA888 gen 3: 125 kW (CJEB)", "EA888 gen 1–2: 88 kW (CDHA)"}
+	if !slices.Equal(marks, want) {
+		t.Errorf("marks %q, want %q", marks, want)
+	}
+}
+
 func TestRateGearbox(t *testing.T) {
 	golf := Car{Make: "Volkswagen", Model: "Golf 6", Fuel: Petrol, EngineL: 1.4, Year: 2011}
 	if _, ok := RateGearbox(golf); ok {
@@ -372,15 +574,23 @@ func TestSpecValidate(t *testing.T) {
 		t.Errorf("a valid one: %v", err)
 	}
 	for name, s := range map[string]Spec{
-		"no makes":               spec(func(s *Spec) { s.Makes = nil }),
-		"a blank model":          spec(func(s *Spec) { s.Models = []string{""} }),
-		"no years":               spec(func(s *Spec) { s.Years = years{} }),
-		"years backwards":        spec(func(s *Spec) { s.Years = years{2010, 2005} }),
-		"unknown rating":         spec(func(s *Spec) { s.Rating = "fine" }),
-		"no Latvian notes":       spec(func(s *Spec) { s.NotesLv = "" }),
-		"versions all the same":  spec(func(s *Spec) { s.Versions = []Version{v(RatingOK), v(RatingOK)} }),
-		"one version":            spec(func(s *Spec) { s.Versions = []Version{v(RatingOK)} }),
-		"a mixed version":        spec(func(s *Spec) { s.Versions = []Version{v(RatingOK), v(RatingMixed)} }),
+		"no makes":              spec(func(s *Spec) { s.Makes = nil }),
+		"a blank model":         spec(func(s *Spec) { s.Models = []string{""} }),
+		"no years":              spec(func(s *Spec) { s.Years = years{} }),
+		"years backwards":       spec(func(s *Spec) { s.Years = years{2010, 2005} }),
+		"unknown rating":        spec(func(s *Spec) { s.Rating = "fine" }),
+		"no Latvian notes":      spec(func(s *Spec) { s.NotesLv = "" }),
+		"versions all the same": spec(func(s *Spec) { s.Versions = []Version{v(RatingOK), v(RatingOK)} }),
+		"one version":           spec(func(s *Spec) { s.Versions = []Version{v(RatingOK)} }),
+		"a mixed version":       spec(func(s *Spec) { s.Versions = []Version{v(RatingOK), v(RatingMixed)} }),
+		"an empty fitment": spec(func(s *Spec) {
+			s.Versions = []Version{v(RatingOK), v(RatingRisky)}
+			s.Versions[0].In = []Fitment{{}}
+		}),
+		"a fitment's kW backwards": spec(func(s *Spec) {
+			s.Versions = []Version{v(RatingOK), v(RatingRisky)}
+			s.Versions[0].In = []Fitment{{KW: []kwRange{{125, 118}}}}
+		}),
 		"a version without text": spec(func(s *Spec) { s.Versions = []Version{v(RatingOK), {Name: "x", Rating: RatingRisky}} }),
 	} {
 		if s.validate() == nil {

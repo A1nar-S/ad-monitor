@@ -71,6 +71,8 @@ const (
 	cMine                         // savu, свою
 	cPrivate                      // privātpersona, частник
 	cReseller                     // pārpircēji, перекупы: told not to call
+	cKW                           // kW, кВт
+	cHP                           // zs, hp, лс (z.s. and л. с.: see horses)
 )
 
 // words are the vocabulary, folded (textutil.Fold, ё as е); a trailing *
@@ -134,6 +136,8 @@ var words = map[class]string{
 	cMine:      "savu savs personigo personigais свой свою свое личный личное",
 	cPrivate:   "privatpersona* privatipasn* частник* частное",
 	cReseller:  "parpirc* uzpirc* perekup* перекуп*",
+	cKW:        "kw квт",
+	cHP:        "zs hp ps bhp лс zirgsp*",
 }
 
 var (

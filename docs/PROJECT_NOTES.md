@@ -216,7 +216,7 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   Car alerts read the ad page if no filter did already (one request; a failed read is tolerated).
 - **Facts from the ad text** (`internal/deals/adtext`): `deals.CarOf` reads the stored description (`attrs["text"]`, Latvian or
   Russian) each time a car is rated, so ads read long ago get new rules at the next re-rate, without a request. Seller
-  (a guess: dealer, private, unknown), driven wheels, mileage, `flags` (rust, defects, no_inspection) and `pluses`
+  (a guess: dealer, private, unknown), driven wheels, mileage, engine power (kW, or from hp by either unit; figures that contradict each other are all kept), `flags` (rust, defects, no_inspection) and `pluses`
   (chain_done, belt_done, one_owner, service_history). Plain rules over whole words: `tokens.go` is the vocabulary (a word
   has classes, `*` = any ending), the rest looks at classes only. Not said is unknown, never "no", in the filters too:
   hiding rust (`flags_not=rust`) keeps ads that say nothing or were not read, `equipment=tow hook` (repeated: all of them;
@@ -232,7 +232,16 @@ dashboard api ─┴─> subscriptions (users, channels, searches, logins) <─�
   is compared with no car known to be another, and its equipment judged by its own trims. Peers with an engine within 15%
   of its size come first; all count when there are fewer than `MinPeers`. A codebook entry's `versions` may say `drive`
   and `gears`: those of the car leave one version (quattro with 6 speeds = Tiptronic), or fewer; `likely` marks one told by
-  elimination. The age is in full years from `registered` (the month, from the ad page). `gears` and `registered` are
+  elimination. `in` lists the cars a version was made in, any one of them (`deals/fitment.go`): for the 1.8/2.0 VAG petrol
+  engines of 2007–2017 a row per engine code with its `models`, `kw` and the months it was `made`. A 2012 A4 1.8 is an EA888 gen 1–2
+  with 118 kW and a gen 3 with 125. Evidence goes in order: a code or trim named in the ad (`codes`, `says`: "golf r"), then the
+  power (an exact figure before a near one), the month of registration or the year, `drive`, `body` and equipment the older
+  car never had (`never`: a Tiguan with adaptive cruise is the 2016 one). `rare` rows (R and S models, American cars) count
+  only when named or when no other power fits; a power nothing fits is ignored. A version a car of that month could have only as a
+  leftover makes the other "most likely". What stays open lists the kW and codes of each version for that car, to check against
+  the registration papers. Sources: generations, codes and power from Audi's self-study programmes 436 (gen 1–2) and 606 (gen 3);
+  months per model from the code lists on vag-codes.info; what each model offered from Audi and VW brochures (A4 2013, A5 2012–13,
+  Q5 2012 and 2014, Tiguan 2014 and 2016). The age is in full years from `registered` (the month, from the ad page). `gears` and `registered` are
   stored when an ad's page is read, so ads read before have neither until it is read again.
 - **Model reliability** (`deals/failrate.go`): how often the model fails inspection at the first attempt (±1 year, same
   fuel) vs all cars of known models that age (log odds ratio), from CSDD's open data (data.gov.lv, CC0; per model, no VIN). Refresh yearly with
